@@ -1386,7 +1386,8 @@ def _read_back(page, field: ExtractedField) -> str:
             """(el) => {
               const shell = el.closest(".select-shell") || el.closest("[class*='select__container']") || el.parentElement;
               const value = shell && shell.querySelector("[class*='single-value']");
-              return value ? (value.innerText || value.textContent || "").trim() : (el.value || "").trim();
+              const chips = shell ? [...shell.querySelectorAll("[class*='multi-value__label']")].map((chip) => (chip.innerText || chip.textContent || "").trim()).filter(Boolean) : [];
+              return value ? (value.innerText || value.textContent || "").trim() : chips.length ? chips.join(", ") : (el.value || "").trim();
             }"""
         )
     if field.kind == "combobox":

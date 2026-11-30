@@ -215,7 +215,11 @@ _EXTRACT = r"""
       kind = "dropdown";
       const shell = el.closest(".select-shell") || el.closest("[class*='select__container']") || el.parentElement;
       const single = shell && shell.querySelector("[class*='single-value']");
-      value = single ? clean(textOf(single)) : (lazyList ? el.value || "" : "");
+      // A react-select multi-select shows each pick as a chip, not a single value.
+      const chips = shell ? [...shell.querySelectorAll("[class*='multi-value__label']")].map(textOf).filter(Boolean) : [];
+      // react-select's input holds only the search text. A plain autocomplete input holds the pick itself.
+      const searchOnly = !!el.closest(".select-shell, [class*='select__container']");
+      value = single ? clean(textOf(single)) : chips.length ? clean(chips.join(", ")) : (lazyList || !searchOnly ? el.value || "" : "");
     } else if (el.getAttribute("role") === "combobox") {
       kind = "combobox";
       options = listbox ? [...listbox.querySelectorAll("[role=option]")].map((opt) => ({ label: clean(textOf(opt)), uid: stamp(opt) })) : [];
