@@ -55,6 +55,27 @@ _EXTRACT = r"""
     }
     return "";
   };
+  // The largest block around a control that holds no other question's control (an upload card, a field entry).
+  const ownBlock = (el) => {
+    let block = el.parentElement;
+    for (let depth = 0; block && block.parentElement && depth < 5 && block.parentElement !== document.body; depth += 1) {
+      const others = [...block.parentElement.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((other) => other !== el && (visible(other) || other.type === "file"));
+      if (others.length) break;
+      block = block.parentElement;
+    }
+    return block;
+  };
+  // An upload's own title ("Autofill from resume"), before the nearest page heading ("Compensation" in a side pane).
+  const ownTitle = (el) => {
+    const block = ownBlock(el);
+    const title = block && [...block.querySelectorAll("h1,h2,h3,h4,label,[class*='title']")].find((node) => visible(node) && clean(textOf(node)) && !node.querySelector("input,select,textarea"));
+    return title ? clean(textOf(title)) : "";
+  };
+  // Some boards (Ashby) clear the input after taking the file and show its name instead.
+  const shownFile = (el) => {
+    const block = ownBlock(el);
+    return !!block && /[\w)\]-]\.(pdf|docx?|odt|rtf|txt|md)\b/i.test(block.innerText || "");
+  };
   const labelFor = (el) => {
     if (el.type === "file") {
       const group = el.closest("[role=group][aria-labelledby]");
@@ -210,7 +231,9 @@ _EXTRACT = r"""
       value = el.checked ? "Yes" : "No";
     } else if (type === "file") {
       kind = "file";
-      value = el.files && el.files.length ? "uploaded" : "";
+      // A file the board failed to take (Greenhouse: "Cannot read properties of undefined") is not uploaded.
+      const failed = /cannot read|could ?n[o']t (upload|read|attach)|unable to (upload|attach)|upload(ing)? failed|failed to upload/i.test((ownBlock(el) || el).innerText || "");
+      value = !failed && ((el.files && el.files.length) || shownFile(el)) ? "uploaded" : "";
     } else if ((el.getAttribute("aria-autocomplete") || "") === "list" || (el.tagName === "INPUT" && el.parentElement && el.parentElement.querySelector(":scope > [class*='dropdown'], :scope > [class*='autocomplete']"))) {
       kind = "typeahead";
       value = el.value || "";

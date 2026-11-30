@@ -915,8 +915,25 @@ def _write(page, field: ExtractedField, raw: str, resume_path: Path | None) -> s
     if field.kind == "file":
         if resume_path is None:
             return ""
-        page.locator(f'[data-pocket-uid="{field.uid}"]').set_input_files(str(resume_path))
-        _settle_upload(page, field.uid)
+        if page.evaluate(_UPLOAD_STATE, [field.uid, Path(resume_path).name]) == "shown":
+            # The slot already shows this resume (Ashby's "Autofill from resume" attaches it here too).
+            return "uploaded"
+        for attempt in range(2):
+            # A board that has not finished loading drops the file or fails it ("Cannot read properties of undefined").
+            try:
+                page.wait_for_load_state("networkidle", timeout=5000 if attempt == 0 else 10000)
+            except Exception:
+                pass
+            target = page.locator(f'[data-pocket-uid="{field.uid}"]')
+            if attempt:
+                target.set_input_files([])  # The same file again fires no change event.
+            target.set_input_files(str(resume_path))
+            _settle_upload(page, field.uid)
+            state = page.evaluate(_UPLOAD_STATE, [field.uid, Path(resume_path).name])
+            if state not in {"failed", "dropped"}:
+                break
+        else:
+            raise RuntimeError(f"Resume upload {state}: the page did not accept the file")
         from pocket_agent.forms.workday import account_scope
         if account_scope(page.url) and re.search(r"autofill with resume", page.locator("body").inner_text(), re.I):
             _wait_workday_upload(page, Path(resume_path).name)
@@ -969,10 +986,41 @@ _UPLOAD_BUSY = r"""
   const el = document.querySelector(`[data-pocket-uid="${uid}"]`);
   if (!el) return false;
   const block = el.closest("li, [class*='question'], [class*='field'], [role=group]") || el.parentElement;
+  // A status layer kept in the page but hidden (Ashby's "Parsing your resume" at opacity 0) is not busy.
+  const shown = (node) => {
+    for (let at = node; at && at !== block.parentElement; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) return false;
+      if (at.getAttribute("data-state") === "hidden" || at.getAttribute("aria-hidden") === "true") return false;
+    }
+    return !!node.offsetParent;
+  };
   return [...block.querySelectorAll("*")].some((node) => {
-    if (!node.offsetParent || node.children.length) return false;
+    if (node.children.length || !shown(node)) return false;
     return /analy[sz]ing|parsing|uploading|processing/i.test(node.textContent || "");
   });
+}
+"""
+
+# What the page shows for an upload: "shown" (this file's name is on screen), "other" (another file's name),
+# "failed" (an error next to it), "dropped" (the input still there, empty, nothing shown),
+# or "ok" (the board took it; Greenhouse removes the input).
+_UPLOAD_STATE = r"""
+([uid, filename]) => {
+  const el = document.querySelector(`[data-pocket-uid="${uid}"]`);
+  if (!el) return "ok";
+  let block = el.parentElement;
+  for (let depth = 0; block && block.parentElement && depth < 5 && block.parentElement !== document.body; depth += 1) {
+    const others = [...block.parentElement.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((other) => other !== el && (other.type === "file" || other.getClientRects().length));
+    if (others.length) break;
+    block = block.parentElement;
+  }
+  const text = (block && block.innerText) || "";
+  const leaves = block ? [...block.querySelectorAll("*")].filter((node) => !node.children.length && node.getClientRects().length) : [];
+  if (leaves.some((node) => /cannot read|could ?n[o']t (upload|read|attach)|unable to (upload|attach)|upload(ing)? failed|failed to upload|please try again/i.test(node.textContent || ""))) return "failed";
+  if (filename && text.includes(filename)) return "shown";
+  if (el.files && el.files.length) return "ok";
+  return /[\w)\]-]\.(pdf|docx?|odt|rtf|txt|md)\b/i.test(text) ? "other" : "dropped";
 }
 """
 
@@ -1347,8 +1395,7 @@ def _read_back(page, field: ExtractedField) -> str:
     if field.kind == "select":
         return page.locator(f'[data-pocket-uid="{field.uid}"] option:checked').inner_text().strip()
     if field.kind == "file":
-        count = page.locator(f'[data-pocket-uid="{field.uid}"]').evaluate("el => el.files ? el.files.length : 0")
-        return "uploaded" if count else ""
+        return "" if page.evaluate(_UPLOAD_STATE, [field.uid, ""]) in {"failed", "dropped"} else "uploaded"
     return page.locator(f'[data-pocket-uid="{field.uid}"]').input_value()
 
 
