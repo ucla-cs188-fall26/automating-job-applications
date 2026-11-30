@@ -37,7 +37,7 @@ personal:
   country: "YOUR COUNTRY"
 ```
 
-Put reusable application answers under `form_answers`. Sensitive answers require `always_use: true`; use wording that matches the site's options:
+Put reusable application answers under `form_answers`. Sensitive answers require `always_use: true`. Answers are matched to a site's options by meaning, so "Not a veteran" fills "I am not a protected veteran"; when no single option clearly means your answer, you are asked:
 
 ```yaml
 form_answers:
@@ -96,11 +96,11 @@ The app opens at `http://127.0.0.1:8000`. Continue with Google once, upload your
 
 1. The program opens the application, reads its fields, and fills known facts.
 2. It uploads your resume and advances through supported Next/Continue controls.
-3. Missing facts prompt you. Eligible written questions and salary fields can use AI.
+3. Once every known field on the page is filled, missing facts prompt you, in page order, with the form's own choices: a menu, radio or tick boxes, Yes/No, or a date. Eligible written questions and salary fields can use AI.
 4. After an answer, filling continues. Login, CAPTCHA, email verification, and unsupported controls may need manual browser work.
 5. Review every value and submit manually.
 
-In CLI interactive mode, type `/skip` at a field question to leave it blank. At a recovery prompt, fix the page and press Enter to continue, or type `q` to stop.
+In CLI interactive mode, a choice question lists the form's options by number; type a number (several, separated by commas, for "select all that apply"). Type `/skip` at a field question to leave it blank. At a recovery prompt, fix the page and press Enter to continue, or type `q` to stop.
 
 To upload a different resume for one CLI run:
 

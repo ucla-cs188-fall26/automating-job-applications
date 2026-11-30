@@ -422,18 +422,64 @@ function setPhase(phase) {
   $('fill').disabled = phase !== 'idle'; $('continueFill').disabled = phase !== 'idle';
   $('askCard').hidden = phase !== 'asking';
 }
-function showAsk(event) {
-  desk.asking = event;
-  $('askSection').textContent = event.label; $('askQuestion').textContent = event.question;
+// The ask card mirrors the form's own control: its menu, its radio or tick boxes, Yes/No, a date, or a text box.
+const TICK = {Yes:'Yes, tick it', No:'No, leave it unticked'};
+function choiceButtons(options, labels) {
+  const group = document.createElement('div'); group.className = 'ask-choices'; group.setAttribute('role', 'radiogroup');
+  options.forEach((value, index) => {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = labels[index];
+    button.dataset.value = value; button.setAttribute('role', 'radio'); button.setAttribute('aria-checked', 'false');
+    button.addEventListener('click', () => {
+      for (const other of group.children) other.setAttribute('aria-checked', String(other === button));
+    });
+    group.append(button);
+  });
+  return [group, () => { const on = group.querySelector('[aria-checked=true]'); return on ? on.dataset.value : ''; }];
+}
+function choiceBoxes(options, multiple) {
+  const group = document.createElement('fieldset'); group.className = 'ask-choices';
+  for (const value of options) {
+    const label = document.createElement('label'); label.className = 'check';
+    const input = document.createElement('input'); input.type = multiple ? 'checkbox' : 'radio'; input.name = 'askChoice'; input.value = value;
+    label.append(input, document.createTextNode(value)); group.append(label);
+  }
+  // "Select all that apply" goes back one option per line, so a label with a comma stays whole.
+  return [group, () => [...group.querySelectorAll('input:checked')].map(input => input.value).join('\n')];
+}
+function askControl(event) {
+  const options = event.options || [];
+  const yesNo = options.length === 2 && options[0] === 'Yes' && options[1] === 'No';
+  if (event.kind === 'checkbox' && options.length) return choiceButtons(options, options.map(value => TICK[value] || value));
+  if (yesNo && event.kind !== 'multicheck') return choiceButtons(options, options);
+  if (event.kind === 'multicheck' && options.length) return choiceBoxes(options, true);
+  if (event.kind === 'radio' && options.length) return choiceBoxes(options, false);
   let control;
-  if (event.options.length) {
+  if (event.kind === 'typeahead' && options.length) {
+    // A search box on the form, so typing stays allowed; its suggestions come along.
+    control = document.createElement('input'); control.setAttribute('list', 'askSuggestions');
+    const list = document.createElement('datalist'); list.id = 'askSuggestions';
+    for (const label of options) { const option = document.createElement('option'); option.value = label; list.append(option); }
+    control.id = 'askValue'; control.maxLength = 20000;
+    const wrap = document.createElement('div'); wrap.append(control, list);
+    return [wrap, () => control.value];
+  }
+  if (options.length) {
     control = document.createElement('select');
-    for (const label of event.options) { const option = document.createElement('option'); option.value = label; option.textContent = label; control.append(option); }
+    const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Choose one'; control.append(blank);
+    for (const label of options) { const option = document.createElement('option'); option.value = label; option.textContent = label; control.append(option); }
   } else {
     control = document.createElement(event.kind === 'textarea' ? 'textarea' : 'input');
     if (event.kind === 'date') control.type = 'date';
+    control.maxLength = 20000;
   }
-  control.id = 'askValue'; control.maxLength = 20000; desk.control = control;
+  control.id = 'askValue';
+  return [control, () => control.value];
+}
+function showAsk(event) {
+  desk.asking = event;
+  $('askSection').textContent = event.label; $('askQuestion').textContent = event.question;
+  const [control, read] = askControl(event);
+  desk.control = control; desk.read = read;
   $('askControl').replaceChildren(control);
   const remember = $('askRemember');
   remember.checked = false;
@@ -441,7 +487,11 @@ function showAsk(event) {
   setPhase('asking');
 }
 function sendAnswer(skip) {
-  const value = skip ? '' : desk.control.value;
+  const value = skip ? '' : desk.read();
+  if (!skip && !value && desk.asking && desk.asking.options && desk.asking.options.length && desk.asking.kind !== 'typeahead') {
+    notice('Choose one of the options, or click Skip.', true);
+    return;
+  }
   // The box is an opt-out. Unchecked means this answer is remembered on this computer.
   const alwaysUse = !skip && desk.asking && desk.asking.sensitive && !$('askRemember').checked;
   desk.socket.send(JSON.stringify({type:'answer', value, skip, always_use: alwaysUse, question_id: desk.asking ? desk.asking.question_id : ''}));

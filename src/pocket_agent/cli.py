@@ -35,6 +35,35 @@ def sensitive_opt_out(reply: str) -> bool:
     return reply.strip().lower() in {"y", "yes"}
 
 
+_TICK = {"Yes": "Yes, tick it", "No": "No, leave it unticked"}
+
+
+def choice_lines(asked) -> list[str]:
+    """A numbered list of the form's own options. Empty for a typed answer."""
+    labels = [_TICK.get(option, option) if asked.kind == "checkbox" else option for option in asked.options]
+    return [f"  {index}. {label}" for index, label in enumerate(labels, 1)]
+
+
+def choice_answer(asked, typed: str) -> str | None:
+    """The option text for a typed number or option, one per line for "select all that apply". None: not an option."""
+    reply = typed.strip()
+    if not asked.options:
+        return reply
+    if asked.kind == "checkbox" and reply.casefold() in {"y", "yes", "n", "no"}:
+        return "Yes" if reply.casefold().startswith("y") else "No"
+    parts = [part.strip() for part in reply.split(",")] if asked.kind == "multicheck" and not reply.isdigit() else [reply]
+    picked = []
+    for part in parts:
+        if part.isdigit() and 1 <= int(part) <= len(asked.options):
+            picked.append(asked.options[int(part) - 1])
+            continue
+        named = [option for option in asked.options if option.casefold() == part.casefold()]
+        if len(named) != 1:
+            return None
+        picked.append(named[0])
+    return "\n".join(dict.fromkeys(picked)) if picked else None
+
+
 RESUME_LINES = [
     "Jordan Hale",
     "Austin, TX | jordan.hale@example.com | +1-555-0100",
@@ -596,9 +625,18 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
                 unresolved.append(asked.label)
             return UserAnswer("", skip=True)
         print(asked.question)
-        value = input("> (type /skip to leave blank) ").strip()
-        if value.casefold() == "/skip":
-            return UserAnswer("", skip=True)
+        lines = choice_lines(asked)
+        if lines:
+            print("\n".join(lines))
+        hint = ("numbers separated by commas" if asked.kind == "multicheck" else "a number") + " or " if lines else ""
+        while True:
+            typed = input(f"> (type {hint}/skip to leave blank) ").strip()
+            if typed.casefold() == "/skip":
+                return UserAnswer("", skip=True)
+            value = choice_answer(asked, typed)
+            if value is not None:
+                break
+            print("Choose one of the listed numbers.")
         if asked.sensitive or is_sensitive_key(asked.key):
             forget = sensitive_opt_out(input("Don't remember this answer on future forms? [y/N] "))
             return UserAnswer(value, always_use=not forget, forget=forget)

@@ -697,14 +697,13 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None)
                 pass
     if ask is _defer:
         raise _Deferred(key, fact)
+    # The user answers with the form's own control: its real options, or Yes/No for a box to tick.
+    offered = _ask_options(page, field)
     question = question_for(field.label)
-    if field.kind == "dropdown":
-        offered = _peek_dropdown(page, field)
-        if 0 < len(offered) <= 15:
-            question += " Options: " + " / ".join(offered)
+    if field.kind == "checkbox":
+        question = "Should I tick \"" + field.label.strip().rstrip("*").strip() + "\"?"
     answer = ask(Asked(
-        key, field.label, question, kind=field.kind,
-        options=tuple(option["label"] for option in getattr(field, "options", ()) if option.get("label")),
+        key, field.label, question, kind=field.kind, options=offered,
         sensitive=sensitive, section=getattr(field, "heading", "") or field.section,
     ))
     if answer.skip:
@@ -1160,6 +1159,47 @@ def _peek_dropdown(page, field: ExtractedField) -> list[str]:
     return labels
 
 
+_ASK_OPTIONS_MAX = 500
+
+
+def _ask_options(page, field: ExtractedField) -> tuple[str, ...]:
+    """The choices the form itself offers, read the way a person would see them. Empty means a typed answer.
+
+    A menu built only when opened (react-select, Eightfold, Workday) is opened, read, and closed. A list too long
+    to show, or one that only fills in as you type (a school search), stays a typed answer for the form's own search.
+    """
+    if field.kind == "checkbox":
+        return ("Yes", "No")
+    try:
+        if field.kind == "dropdown":
+            offered = _peek_dropdown(page, field)
+        elif field.kind == "workday_select":
+            offered = _peek_workday_select(page, field)
+        elif field.kind == "typeahead" and field.list_id:
+            offered = page.locator(f'[id="{field.list_id}"] [role=option]').all_text_contents()
+        else:
+            offered = _option_labels(field)
+    except Exception:  # noqa: BLE001 — a menu that will not open is asked as text, not a crash
+        offered = []
+    cleaned = [" ".join(label.split()) for label in offered]
+    cleaned = [label for label in dict.fromkeys(cleaned) if label and not is_blank(label)]
+    return tuple(cleaned) if len(cleaned) <= _ASK_OPTIONS_MAX else ()
+
+
+def _peek_workday_select(page, field: ExtractedField) -> list[str]:
+    """Workday's listbox button only renders its options while open."""
+    root = page.locator(f'[data-pocket-uid="{field.uid}"]')
+    root.click()
+    choices = page.get_by_role("option")
+    try:
+        choices.first.wait_for(state="visible", timeout=4000)
+        return choices.all_inner_texts()
+    except Exception:
+        return []
+    finally:
+        root.press("Escape")
+
+
 def _pick_dropdown(page, field: ExtractedField, raw: str) -> str:
     """Open a search-select, look at what it offers, and click an option only when one clearly matches."""
     root = page.locator(f'[data-pocket-uid="{field.uid}"]')
@@ -1190,7 +1230,10 @@ def _pick_dropdown(page, field: ExtractedField, raw: str) -> str:
 def _apply_multicheck(page, field: ExtractedField, raw: str, key: str | None) -> str:
     from pocket_agent.forms import facts
 
-    wanted = set(facts.race_values(raw) if key == "race" else [part.strip() for part in raw.split(",") if part.strip()])
+    # A pick from the ask card is one option per line, so labels with commas ("Yes, I agree") stay whole.
+    labels = {option["label"] for option in field.options}
+    parts = [raw.strip()] if raw.strip() in labels else raw.split("\n") if "\n" in raw else raw.split(",")
+    wanted = set(facts.race_values(raw) if key == "race" else [part.strip() for part in parts if part.strip()])
     chosen: list[str] = []
     for option in field.options:
         meaning = facts.option_meaning(key or "", option["label"], field.label) if key else None

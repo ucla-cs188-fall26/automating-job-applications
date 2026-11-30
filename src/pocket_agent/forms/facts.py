@@ -268,7 +268,7 @@ def canonicalize(key: str, text: str) -> str | None:
     if key == "available_start":
         return parse_availability(raw)
     if key == "race":
-        parts = [part.strip() for part in re.split(r",|;| and ", raw) if part.strip()]
+        parts = [part.strip() for part in re.split(r",|;|\n| and ", text or "") if part.strip()]
         tokens = []
         for part in parts or [raw]:
             token = _race_token(part)

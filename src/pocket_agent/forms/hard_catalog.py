@@ -222,6 +222,22 @@ def hard_forms() -> tuple[FormSpec, ...]:
 
 HARD_FORMS = hard_forms()
 
+# One page with every kind of control a question can reach the user through. Not in the eval suites: every field
+# but the first is asked, and the ask card must show each one the way this page does. Tests serve it directly.
+WIDGET_FORM = FormSpec("ask-widgets", "Lattice Kettle (fictional)", "greenhouse", "heldout", (
+    StepSpec("Application questions", (
+        _t("first_name", "First name"),
+        _c("team", "Which team interests you most?", "select", ("Platform", "Data", "Mobile"), expect="ask"),
+        _c("office_choice", "Preferred office", "select", OFFICES, widget="react_select", expect="ask"),
+        _c("onsite", "Can you work on-site three days a week?", "radio", YES_NO, expect="ask"),
+        _c("shift", "Which shift do you prefer?", "radio", ("Morning", "Afternoon", "Evening"), expect="ask"),
+        _c("languages", "Which languages have you used? Select all that apply.", "multicheck", ("Python", "Go", "TypeScript", "Rust"), expect="ask"),
+        _t("visit_date", "Date of your last campus visit", kind="date", widget="native_date", expect="ask"),
+        _t("essay", "Why do you want to work here?", kind="textarea", expect="ask"),
+        _t("privacy_consent", "I acknowledge the privacy policy", kind="checkbox", expect="ask"),
+    )),
+), seed=211)
+
 
 def hard_forms_for(split: str | None = None) -> list[FormSpec]:
     if split is None:

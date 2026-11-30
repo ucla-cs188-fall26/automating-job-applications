@@ -147,6 +147,11 @@ def _control_html(style: str, field: FieldSpec, label: str, placeholder: str, re
         return _react_select(field, label, rng)
     if field.kind == "radio":
         return _radio(field, label, rng, radio_names)
+    if field.kind == "multicheck":
+        boxes = "".join(f'<label><input type="checkbox" value="{html.escape(option)}"> {html.escape(option)}</label>' for option in field.options)
+        return f'<fieldset><legend>{label}{" *" if field.required else ""}</legend>{boxes}</fieldset>'
+    if field.widget == "native_date":
+        return _labeled(style, label, f'<input type="date"{required}{aria}>', rng, "")
     if field.kind == "checkbox":
         return f'<label><input type="checkbox"{required}{aria}> {label}</label>'
     control_name = radio_names.get(field.key) or _eid(rng)
