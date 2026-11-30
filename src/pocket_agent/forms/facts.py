@@ -13,6 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from pocket_agent.forms import meaning
 from pocket_agent.paths import today
 
 # Closed values. "other:<text>" is allowed only for gender.
@@ -20,7 +21,7 @@ VETERAN = ("not_veteran", "protected_veteran", "veteran_not_protected", "decline
 DISABILITY = ("yes", "no", "decline")
 GENDER = ("male", "female", "nonbinary", "decline")
 HISPANIC = ("yes", "no", "decline")
-RACE = ("asian", "black", "white", "native_american", "pacific_islander", "two_or_more", "decline")
+RACE = ("asian", "black", "white", "hispanic", "native_american", "pacific_islander", "two_or_more", "decline")
 PRONOUNS = ("he/him", "she/her", "they/them", "decline")
 HEAR = ("linkedin", "indeed", "referral", "job_board", "campus", "other")
 
@@ -242,54 +243,16 @@ def render_availability(stored: str, *, kind: str, input_type: str) -> str | Non
 
 
 # --- meaning of an option ---------------------------------------------------
+# forms.meaning reads negation and polarity. These keep the closed values stored since earlier versions.
 
 def _race_token(text: str) -> str | None:
-    flat = _flat(text)
-    if _decline(text) and not any(word in flat for word in ("asian", "black", "white", "hispanic")):
-        return "decline"
-    if re.search(r"\b(pacific|hawaiian|native hawaiian)\b", flat):
-        return "pacific_islander"
-    if re.search(r"\b(american indian|alaska|native american|indigenous)\b", flat):
-        return "native_american"
-    if re.search(r"\b(two or more|multiracial|multi racial|two races)\b", flat):
-        return "two_or_more"
-    if re.search(r"\b(black|african american|african-american)\b", flat):
-        return "black"
-    if re.search(r"\bwhite\b", flat):
-        return "white"
-    if re.search(r"\basian\b", flat):
-        # "East Asian" and "South Asian" are more specific than "asian".
-        if re.search(r"\b(east|south|southeast|south east|central)\s+asian\b", flat):
-            return "asian:" + flat
-        return "asian"
-    return None
-
-
-def _pronoun_token(text: str) -> str | None:
-    parts = re.split(r"[\s/,]+", (text or "").casefold())
-    parts = [part for part in parts if part]
-    if len(parts) >= 2 and parts[0] == "he" and parts[1] == "him":
-        return "he/him"
-    if len(parts) >= 2 and parts[0] == "she" and parts[1] == "her":
-        return "she/her"
-    if len(parts) >= 2 and parts[0] == "they" and parts[1] == "them":
-        return "they/them"
-    return None
+    return meaning.meaning("race", text)
 
 
 def _hear_token(text: str) -> str | None:
-    flat = _flat(text)
-    if "linkedin" in flat:
-        return "linkedin"
-    if "indeed" in flat:
-        return "indeed"
-    if "referral" in flat or flat == "referred":
-        return "referral"
-    if "campus" in flat:
-        return "campus"
-    if "job board" in flat or flat in {"online", "online job board", "other job board"}:
-        return "job_board"
-    return None
+    """Stored hear values stay the original closed set; meaning.choose reads the rest when matching."""
+    token = meaning.meaning("how_did_you_hear", text)
+    return token if token in HEAR and token != "other" else None
 
 
 def canonicalize(key: str, text: str) -> str | None:
@@ -311,6 +274,8 @@ def canonicalize(key: str, text: str) -> str | None:
             token = _race_token(part)
             if token and token not in tokens:
                 tokens.append(token)
+        if "decline" in tokens and len(tokens) > 1:
+            return None  # "Asian, prefer not to say" is not one answer.
         if not tokens and _decline(raw):
             return "decline"
         if len(tokens) == 1:
@@ -318,133 +283,24 @@ def canonicalize(key: str, text: str) -> str | None:
         if len(tokens) > 1:
             return "race:" + ",".join(tokens)
         return None
-    if key == "pronouns":
-        return _pronoun_token(raw)
     if key == "how_did_you_hear":
         return _hear_token(raw)
-    if key in {"willing_to_relocate", "remote_ok"}:
-        return _yes_no(raw)
-    if _decline(raw) and key in {"veteran_status", "disability_status", "gender", "hispanic"}:
-        return "decline"
-    if key == "gender":
-        flat = _flat(raw)
-        if flat in {"male", "man", "m"} or flat.startswith("male ") or flat.startswith("man "):
-            return "male"
-        if flat in {"female", "woman", "f", "w"} or flat.startswith("female ") or flat.startswith("woman "):
-            return "female"
-        if "nonbinary" in flat.replace("-", "").replace(" ", "") or "non binary" in flat or "non-binary" in flat:
-            return "nonbinary"
-        if flat.startswith("other"):
-            extra = raw.split(":", 1)[1].strip() if ":" in raw else ""
-            return "other:" + extra if extra else None
-        return None
-    if key == "hispanic":
-        flat = _flat(raw)
-        if flat.startswith("not hispanic") or flat.startswith("not latino") or "not hispanic" in flat or "not latino" in flat:
-            return "no"
-        if _yes_no(raw) == "no":
-            return "no"
-        if _yes_no(raw) == "yes" or flat in {"hispanic", "latino", "hispanic or latino", "latina"}:
-            return "yes"
-        return None
-    if key == "disability_status":
-        flat = _flat(raw)
-        if re.search(r"\b(do not|don't|dont)\b.*\bdisabilit", flat) or flat in {"no", "n", "false"}:
-            return "no"
-        if re.search(r"\b(have|has)\b.*\bdisabilit", flat) and "not" not in flat.split():
-            return "yes"
-        if _yes_no(raw) == "yes" or flat.startswith("yes"):
-            # "yes, i have a disability" — whole phrase, not a substring of an unrelated option.
-            return "yes" if "yes" in _words(raw) else None
-        return None
-    if key == "veteran_status":
-        flat = _flat(raw)
-        if re.search(r"\bnot a veteran\b|\bi am not a veteran\b|\bi'm not a veteran\b|\bim not a veteran\b", flat):
-            return "not_veteran"
-        if re.search(r"\bnot a protected veteran\b|\bnot protected\b|\bnon-protected\b|\bnon protected\b", flat):
-            # "I am not a protected veteran" is the standard negative option, not "Non-Protected Veteran".
-            if "non-protected" in raw.casefold() or "non protected" in flat:
-                return "veteran_not_protected"
-            return "not_veteran"
-        if re.search(r"\bprotected veteran\b", flat) and "not" not in flat.split():
-            return "protected_veteran"
-        if _yes_no(raw) == "no":
-            return "not_veteran"
-        if _yes_no(raw) == "yes":
-            return "protected_veteran"
-        if re.search(r"\bveteran\b", flat) and "not" not in flat.split():
-            return "protected_veteran"
-        return None
-    return None
+    if key == "gender" and _flat(raw).startswith("other"):
+        extra = raw.split(":", 1)[1].strip() if ":" in raw else ""
+        return "other:" + extra if extra else None
+    found = meaning.meaning(key, raw)
+    if key == "veteran_status" and found == "veteran":
+        return None  # A veteran who did not say whether protected; kept as typed.
+    return found if found in SPECS[key].allowed else None
 
 
 def option_meaning(key: str, option: str, question: str = "") -> str | None:
     """What canonical value this option expresses, judged against the question when it is only Yes/No."""
-    if _decline(option):
-        return "decline"
-    if key == "race":
-        return _race_token(option)
-    if key == "pronouns":
-        return _pronoun_token(option)
-    if key == "how_did_you_hear":
-        return _hear_token(option)
-    if key in {"willing_to_relocate", "remote_ok"}:
-        return _yes_no(option)
     if key == "salary_expectation":
         return None
-    polarity = _yes_no(option)
-    if polarity and key in {"hispanic", "disability_status", "veteran_status", "gender"}:
-        asking = _flat(question)
-        if key == "veteran_status":
-            if polarity == "no":
-                if "protected" in asking:
-                    return "not_veteran"  # compatible with not_veteran and veteran_not_protected
-                return "not_veteran"
-            if "protected" in asking:
-                return "protected_veteran"
-            return "protected_veteran"
-        if key == "gender":
-            return None  # Yes/No is not a gender
-        return polarity
+    if key in meaning.TOPICS:
+        return meaning.option_fits(key, option, question)[0]
     return canonicalize(key, option)
-
-
-def _compatible(key: str, wanted: str, meaning: str | None, question: str) -> bool:
-    if meaning is None:
-        return False
-    if wanted == meaning:
-        return True
-    if key == "race":
-        if wanted == "decline":
-            return meaning == "decline"
-        if wanted.startswith("asian") and meaning == "asian":
-            return True
-        if wanted.startswith("race:"):
-            return meaning in wanted.split(":", 1)[1].split(",")
-        # A stored general "asian" must not silently pick East Asian when South Asian is also offered.
-        return False
-    if key == "veteran_status":
-        asking = _flat(question)
-        negative = meaning in {"not_veteran"} and _yes_no_option_is_no(meaning, question)
-        if wanted == "not_veteran" and meaning == "not_veteran":
-            return True
-        if wanted in {"not_veteran", "veteran_not_protected"} and "protected" in asking and meaning == "not_veteran":
-            # Yes/No "are you a protected veteran?" — No covers both.
-            return _question_is_polar(question)
-        if wanted == "veteran_not_protected" and meaning == "veteran_not_protected":
-            return True
-        if wanted == "protected_veteran" and meaning == "protected_veteran":
-            return True
-        return False
-    return False
-
-
-def _question_is_polar(question: str) -> bool:
-    return True
-
-
-def _yes_no_option_is_no(meaning: str, question: str) -> bool:
-    return meaning == "not_veteran"
 
 
 def pick_option(key: str, stored: str, options: list[str], question: str = "") -> str | None:
@@ -452,7 +308,7 @@ def pick_option(key: str, stored: str, options: list[str], question: str = "") -
     if not options:
         return None
     if key == "salary_expectation":
-        salary = parse_salary(stored) or (parse_salary(canonicalize(key, stored) or "") if False else parse_salary(stored))
+        salary = parse_salary(stored)
         if salary is None:
             canon = canonicalize(key, stored)
             salary = parse_salary(canon) if canon else None
@@ -460,6 +316,11 @@ def pick_option(key: str, stored: str, options: list[str], question: str = "") -
             return None
         hits = [option for option in options if option.strip() and salary_contains(salary, option)]
         return hits[0] if len(hits) == 1 else None
+    folded = " ".join(stored.split()).casefold()
+    exact = [option for option in options if folded and " ".join(option.split()).casefold() == folded]
+    if len(exact) == 1:
+        # The user stored that option's own words.
+        return exact[0]
     wanted = canonicalize(key, stored) or stored
     if key == "race" and wanted.startswith("race:"):
         # Multi-select is handled by the caller. A single select needs exactly one category.
@@ -467,45 +328,10 @@ def pick_option(key: str, stored: str, options: list[str], question: str = "") -
         if len(parts) != 1:
             return None
         wanted = parts[0]
-    # Exact option text still wins when the stored words are that option.
-    folded = " ".join(stored.split()).casefold()
-    exact = [option for option in options if " ".join(option.split()).casefold() == folded and folded]
-    if len(exact) == 1 and (not is_fact(key) or canonicalize(key, exact[0]) in {None, wanted} or exact[0]):
-        # Prefer the exact option when the user stored that option's own words.
-        if len(exact) == 1 and _flat(stored) == _flat(exact[0]):
-            meanings = [option_meaning(key, option, question) for option in options]
-            same = [option for option, meaning in zip(options, meanings) if _compatible(key, wanted, meaning, question) or meaning == wanted]
-            if exact[0] in same or not same:
-                return exact[0]
-    hits: list[str] = []
-    for option in options:
-        if not option.strip():
-            continue
-        meaning = option_meaning(key, option, question)
-        if meaning == wanted or _compatible(key, wanted, meaning, question):
-            # A more specific asian option ("East Asian") does not mean plain "asian"
-            # when the stored value is the general category and several specifics exist.
-            if key == "race" and wanted == "asian" and meaning and meaning.startswith("asian:"):
-                continue
-            hits.append(option)
-    if key == "veteran_status" and wanted in {"not_veteran", "veteran_not_protected"}:
-        polar = [option for option in options if _yes_no(option) == "no"]
-        specific = [option for option in hits if _yes_no(option) is None]
-        if wanted == "veteran_not_protected":
-            narrowed = [option for option in specific if "non-protected" in option.casefold() or "non protected" in _flat(option)]
-            if len(narrowed) == 1:
-                return narrowed[0]
-        if wanted == "not_veteran":
-            narrowed = [option for option in specific if re.search(r"\bnot a veteran\b", _flat(option))]
-            if len(narrowed) == 1:
-                return narrowed[0]
-            if "protected" in _flat(question) and len(polar) == 1 and not specific:
-                return polar[0]
-            if len(polar) == 1 and not any(re.search(r"\bveteran\b", _flat(option)) for option in options if _yes_no(option) is None):
-                return polar[0]
-    if len(hits) == 1:
-        return hits[0]
-    return None
+    if key in meaning.TOPICS:
+        return meaning.choose(key, wanted, options, question=question)
+    hits = [option for option in options if option.strip() and canonicalize(key, option) == wanted]
+    return hits[0] if len(hits) == 1 else None
 
 
 def race_values(stored: str) -> list[str]:
@@ -546,9 +372,9 @@ def render(key: str, stored: str, *, kind: str, options: list[str], question: st
         return stored
     if kind in {"select", "combobox", "radio", "checkbox"}:
         if kind == "checkbox":
-            meaning = canonicalize(key, stored)
-            if meaning in {"yes", "no"}:
-                return "Yes" if meaning == "yes" else "No"
+            polarity = canonicalize(key, stored)
+            if polarity in {"yes", "no"}:
+                return "Yes" if polarity == "yes" else "No"
             return ""
         picked = pick_option(key, stored, options, question)
         return picked or ""

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from pocket_agent.forms import meaning
 from pocket_agent.forms.guard import classify_button, progress_is_last
 from pocket_agent.forms.match import indexed_key, match_label, phrase, section_of, suggestions
 from pocket_agent.forms.memory import Memory
@@ -870,7 +871,7 @@ def _write(page, field: ExtractedField, raw: str, resume_path: Path | None) -> s
         except Exception:
             return ""
         labels = choices.all_inner_texts()
-        choice = resolve_option(raw, labels)
+        choice = resolve_option(raw, labels, key=key, question=field.label)
         if not choice:
             root.press("Escape")
             return ""
@@ -890,7 +891,7 @@ def _write(page, field: ExtractedField, raw: str, resume_path: Path | None) -> s
         raw = part
     if field.kind == "dropdown":
         return _pick_dropdown(page, field, raw)
-    target = present_value(raw, kind=field.kind, options=options, placeholder=field.placeholder, input_type=field.input_type)
+    target = present_value(raw, kind=field.kind, options=options, placeholder=field.placeholder, input_type=field.input_type, key=key, question=field.label)
     if field.kind == "date":
         variants = [target] + [item for item in date_variants(raw) if item != target]
         if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", raw.strip()):
@@ -1135,7 +1136,9 @@ def _pick_dropdown(page, field: ExtractedField, raw: str) -> str:
         before = page.evaluate(_BOX_OPTIONS, field.uid)
         root.fill(query)
         labels = _dropdown_labels(page, field.uid, before)
-        choice = resolve_option(raw, labels) or closest_option(raw, labels)
+        choice = resolve_option(raw, labels, key=_write_key.get(), question=field.label)
+        if choice is None and not meaning.topic_for(_write_key.get(), field.label, labels):
+            choice = closest_option(raw, labels)
         if choice:
             options.nth(labels.index(choice)).click()
             page.wait_for_timeout(50)

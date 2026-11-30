@@ -143,6 +143,8 @@ def _control(style: str, field: FieldSpec, rng: random.Random, radio_names: dict
 def _control_html(style: str, field: FieldSpec, label: str, placeholder: str, required: str, aria: str, rng: random.Random, radio_names: dict[str, str]) -> str:
     if field.widget == "typeahead":
         return _typeahead(field, label, rng)
+    if field.widget == "react_select":
+        return _react_select(field, label, rng)
     if field.kind == "radio":
         return _radio(field, label, rng, radio_names)
     if field.kind == "checkbox":
@@ -188,6 +190,21 @@ def _typeahead(field: FieldSpec, label: str, rng: random.Random) -> str:
     return (
         f'<label for="{field_id}">{label}</label>{control}'
         f'<ul id="{list_id}" role="listbox" hidden data-choices="{choices}">{items}</ul>'
+    )
+
+
+def _react_select(field: FieldSpec, label: str, rng: random.Random) -> str:
+    """Greenhouse's react-select: no listbox in the page until the menu is opened, then a filtered one."""
+    field_id = _eid(rng)
+    choices = html.escape("\n".join(field.options))
+    required = ' aria-required="true"' if field.required else ""
+    star = " *" if field.required else ""
+    return (
+        f'<label for="{field_id}">{label}{star}</label>'
+        f'<div class="select-shell" data-react-select data-choices="{choices}"><div class="select__container">'
+        f'<div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div>'
+        f'<input id="{field_id}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="true" autocomplete="off"{required}>'
+        f'</div></div><input type="hidden" value=""{" required" if field.required else ""}></div></div>'
     )
 
 
@@ -317,6 +334,7 @@ function pocketAddRepeaters() {
   });
 }
 document.addEventListener("click", (event) => {
+  if (event.target.closest && event.target.closest("[data-react-select]")) return;
   const combo = event.target.closest && event.target.closest("[role=combobox]");
   if (combo) {
     const list = document.getElementById(combo.getAttribute("aria-controls"));
@@ -381,6 +399,65 @@ document.addEventListener("change", (event) => {
     box.hidden = pocketChosen(name) !== value;
   });
 });
+function pocketReactSelect(shell) {
+  // Like Greenhouse: the menu exists only while open, and typing filters it.
+  const input = shell.querySelector("input[role=combobox]");
+  const choices = (shell.getAttribute("data-choices") || "").split("\n").filter(Boolean);
+  const menuId = input.id + "-listbox";
+  const close = () => {
+    const menu = document.getElementById(menuId);
+    if (menu) menu.remove();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-controls");
+  };
+  const pick = (choice) => {
+    const holder = shell.querySelector(".select__value-container");
+    const old = holder.querySelector(".select__placeholder, .select__single-value");
+    if (old) old.remove();
+    const single = document.createElement("div");
+    single.className = "select__single-value";
+    single.textContent = choice;
+    holder.insertBefore(single, input);
+    shell.querySelector("input[type=hidden]").value = choice;
+    input.value = "";
+    close();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const draw = () => {
+    let menu = document.getElementById(menuId);
+    if (!menu) {
+      menu = document.createElement("div");
+      menu.id = menuId;
+      menu.className = "select__menu";
+      menu.setAttribute("role", "listbox");
+      shell.querySelector(".select__container").appendChild(menu);
+    }
+    const query = (input.value || "").toLowerCase();
+    const shown = choices.filter((choice) => choice.toLowerCase().includes(query));
+    menu.replaceChildren();
+    if (!shown.length) {
+      const none = document.createElement("div");
+      none.textContent = "No options";
+      menu.appendChild(none);
+    }
+    shown.forEach((choice) => {
+      const option = document.createElement("div");
+      option.setAttribute("role", "option");
+      option.className = "select__option";
+      option.textContent = choice;
+      option.addEventListener("mousedown", (event) => event.preventDefault());
+      option.addEventListener("click", () => pick(choice));
+      menu.appendChild(option);
+    });
+    input.setAttribute("aria-controls", menuId);
+    input.setAttribute("aria-expanded", "true");
+  };
+  input.addEventListener("mousedown", () => (input.getAttribute("aria-expanded") === "true" ? close() : draw()));
+  input.addEventListener("input", draw);
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+}
+document.querySelectorAll("[data-react-select]").forEach(pocketReactSelect);
 pocketAddRepeaters();
 document.querySelectorAll("[role=listbox]").forEach((list) => {
   if (list.parentElement !== document.body) document.body.appendChild(list);
@@ -399,7 +476,7 @@ document.addEventListener("change", (event) => {
 });
 document.addEventListener("input", (event) => {
   const input = event.target;
-  if (!input || input.getAttribute("aria-autocomplete") !== "list") return;
+  if (!input || input.getAttribute("aria-autocomplete") !== "list" || input.closest("[data-react-select]")) return;
   const list = document.getElementById(input.getAttribute("aria-controls"));
   if (!list) return;
   const query = (input.value || "").toLowerCase();

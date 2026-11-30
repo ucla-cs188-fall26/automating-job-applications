@@ -173,7 +173,7 @@ _NO_SUBSTRING = {
 }
 
 
-def resolve_option(value: str, options: list[str], *, key: str | None = None) -> str | None:
+def resolve_option(value: str, options: list[str], *, key: str | None = None, question: str = "") -> str | None:
     """Pick an option only when exactly one candidate means the stored value."""
     if not options:
         return None
@@ -193,6 +193,13 @@ def resolve_option(value: str, options: list[str], *, key: str | None = None) ->
     if re.fullmatch(r"\s*[$£€]?\d[\d,]*(?:\.\d+)?\s*[kKmM]?(?:\s*(?:usd|per year|a year))?\s*", value or "", re.I):
         if any(re.search(r"\d", option) for option in options):
             return None
+    # "Not a veteran" means "I am not a protected veteran". A topic answer is matched by meaning or asked, never guessed.
+    from pocket_agent.forms import meaning
+
+    topic = meaning.topic_for(key, question, options)
+    if topic and meaning.answer_meaning(topic, value):
+        return meaning.choose(topic, value, options, question=question)
+    key = key or topic
     target = _bucket(value)
     if target in {"yes", "no"}:
         hits = []
@@ -269,13 +276,18 @@ def equivalent(got: str, expected: str) -> bool:
     return False
 
 
-def present_value(value: str, *, kind: str, options: list[str], placeholder: str = "", input_type: str = "text") -> str:
+def present_value(value: str, *, kind: str, options: list[str], placeholder: str = "", input_type: str = "text", key: str | None = None, question: str = "") -> str:
     if kind == "file":
         return "uploaded"
     if kind in {"select", "combobox", "radio"}:
-        picked = resolve_option(value, options)
+        picked = resolve_option(value, options, key=key, question=question)
         if picked:
             return picked
+        from pocket_agent.forms import meaning
+
+        topic = meaning.topic_for(key, question, options)
+        if topic and meaning.answer_meaning(topic, value):
+            return ""  # That topic's answer fits no single option. Ask rather than try other facts.
         # "No" does not share letters with "I am not a protected veteran", but it is that option.
         from pocket_agent.forms.facts import FACT_KEYS, pick_option
 
