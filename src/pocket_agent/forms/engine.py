@@ -180,6 +180,11 @@ def fill_form(
                 run.error = "Fill cancelled."
                 break
             snap = _wait_ready(page) if page_index == 0 else extract_page(page)
+            if snap.gate == "start" and page_index == 0:
+                tab = application_tab(page)
+                if tab:
+                    page.goto(tab, wait_until="domcontentloaded")
+                    snap = _wait_ready(page)
             if snap.gate:
                 run.gate = snap.gate
                 break
@@ -309,6 +314,22 @@ def fill_form(
     return run
 
 
+_APPLICATION_TAB = r"""
+() => {
+  const here = location.href.split("#")[0];
+  const tab = [...document.querySelectorAll("[role=tablist] a[href], a[role=tab][href]")].find((link) =>
+    link.getClientRects().length && /^(application|apply)$/i.test((link.innerText || "").replace(/\s+/g, " ").trim())
+    && link.origin === location.origin && link.href.split("#")[0] !== here);
+  return tab ? tab.href : "";
+}
+"""
+
+
+def application_tab(page) -> str:
+    """A posting that keeps its form on an "Application" tab: the tab's own link, opened like any page. "" if none."""
+    return page.evaluate(_APPLICATION_TAB) or ""
+
+
 def _missing(field: ExtractedField) -> bool:
     """A required unchecked checkbox reads as 'No', which is still blank."""
     if field.kind in {"checkbox", "multicheck"}:
@@ -320,7 +341,8 @@ def _missing(field: ExtractedField) -> bool:
 
 def _ready_for_review(snap: PageSnapshot) -> bool:
     """A page whose only way forward is Submit, with nothing left blank, is ready for the user."""
-    if any(item.required and _missing(item) for item in snap.fields):
+    # A job description's "Apply for this Job" button is not a filled application.
+    if not snap.fields or any(item.required and _missing(item) for item in snap.fields):
         return False
     kinds = [
         classify_button(button.text, button_type=button.button_type, onclick=button.onclick, heading=button.heading)
@@ -927,10 +949,10 @@ def _write(page, field: ExtractedField, raw: str, resume_path: Path | None) -> s
         if resume_path is None:
             return ""
         if page.evaluate(_UPLOAD_STATE, [field.uid, Path(resume_path).name]) == "shown":
-            # The slot already shows this resume (Ashby's "Autofill from resume" attaches it here too).
+            # The slot already shows this resume (a resume-autofill card may have attached it here too).
             return "uploaded"
         for attempt in range(2):
-            # A board that has not finished loading drops the file or fails it ("Cannot read properties of undefined").
+            # A board that has not finished loading drops the file or fails it with a script error.
             try:
                 page.wait_for_load_state("networkidle", timeout=5000 if attempt == 0 else 10000)
             except Exception:
@@ -997,7 +1019,7 @@ _UPLOAD_BUSY = r"""
   const el = document.querySelector(`[data-pocket-uid="${uid}"]`);
   if (!el) return false;
   const block = el.closest("li, [class*='question'], [class*='field'], [role=group]") || el.parentElement;
-  // A status layer kept in the page but hidden (Ashby's "Parsing your resume" at opacity 0) is not busy.
+  // A status layer kept in the page but hidden (opacity 0, data-state=hidden) is not busy.
   const shown = (node) => {
     for (let at = node; at && at !== block.parentElement; at = at.parentElement) {
       const style = getComputedStyle(at);
@@ -1015,7 +1037,7 @@ _UPLOAD_BUSY = r"""
 
 # What the page shows for an upload: "shown" (this file's name is on screen), "other" (another file's name),
 # "failed" (an error next to it), "dropped" (the input still there, empty, nothing shown),
-# or "ok" (the board took it; Greenhouse removes the input).
+# or "ok" (the board took it; some boards remove the input).
 _UPLOAD_STATE = r"""
 ([uid, filename]) => {
   const el = document.querySelector(`[data-pocket-uid="${uid}"]`);

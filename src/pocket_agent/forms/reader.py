@@ -65,13 +65,13 @@ _EXTRACT = r"""
     }
     return block;
   };
-  // An upload's own title ("Autofill from resume"), before the nearest page heading ("Compensation" in a side pane).
+  // An upload card's own title, before the nearest page heading (which may belong to a side pane).
   const ownTitle = (el) => {
     const block = ownBlock(el);
     const title = block && [...block.querySelectorAll("h1,h2,h3,h4,label,[class*='title']")].find((node) => visible(node) && clean(textOf(node)) && !node.querySelector("input,select,textarea"));
     return title ? clean(textOf(title)) : "";
   };
-  // Some boards (Ashby) clear the input after taking the file and show its name instead.
+  // Some upload widgets clear the input after taking the file and show its name instead.
   const shownFile = (el) => {
     const block = ownBlock(el);
     return !!block && /[\w)\]-]\.(pdf|docx?|odt|rtf|txt|md)\b/i.test(block.innerText || "");
@@ -241,7 +241,7 @@ _EXTRACT = r"""
       value = el.checked ? "Yes" : "No";
     } else if (type === "file") {
       kind = "file";
-      // A file the board failed to take (Greenhouse: "Cannot read properties of undefined") is not uploaded.
+      // A file the board failed to take (a script error or "upload failed" next to it) is not uploaded.
       const failed = /cannot read|could ?n[o']t (upload|read|attach)|unable to (upload|attach)|upload(ing)? failed|failed to upload/i.test((ownBlock(el) || el).innerText || "");
       value = !failed && ((el.files && el.files.length) || shownFile(el)) ? "uploaded" : "";
     } else if ((el.getAttribute("aria-autocomplete") || "") === "list" || (el.tagName === "INPUT" && el.parentElement && el.parentElement.querySelector(":scope > [class*='dropdown'], :scope > [class*='autocomplete']"))) {
@@ -309,7 +309,7 @@ _EXTRACT = r"""
   else if ([...document.querySelectorAll("[role=dialog][aria-modal=true], [role=alertdialog]")].some((box) => visible(box) && !/cookie/i.test(textOf(box)) && [...box.querySelectorAll("button")].some((el) => visible(el) && /^(i agree|agree|i accept|accept)$/i.test(clean(textOf(el)))))) {
     gate = "consent";
     gateReason = "agreement dialog";
-  } else if (!fields.length && [...document.querySelectorAll("a, button")].some((el) => visible(el) && (/^(adventureButton|applyManually)$/.test(el.getAttribute("data-automation-id") || "") || /^(apply|apply now|apply manually|start (your )?application)$/i.test(clean(textOf(el)))))) {
+  } else if (!fields.length && [...document.querySelectorAll("a, button")].some((el) => visible(el) && (/^(adventureButton|applyManually)$/.test(el.getAttribute("data-automation-id") || "") || /^(apply|apply now|apply manually|apply for this (job|position|role)|start (your )?application)$/i.test(clean(textOf(el)))))) {
     gate = "start";
     gateReason = "apply control";
   }

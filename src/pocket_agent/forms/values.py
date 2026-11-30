@@ -125,7 +125,7 @@ def _bucket(value: str) -> str:
         return _COUNTRIES[text].casefold()
     if text in _DEGREES:
         return _DEGREES[text]
-    # Greenhouse spells them "Bachelor's Degree", "Master's Degree".
+    # Degree lists often spell them "Bachelor's Degree", "Master's Degree".
     if (degree := re.sub(r"\s+degree$", "", text)) in _DEGREES:
         return _DEGREES[degree]
     parsed = parse_date(value)
