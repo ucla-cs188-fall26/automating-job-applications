@@ -549,6 +549,9 @@ def _decide_and_write(page, field: ExtractedField, memory: Memory, resume_path, 
         value = stored_value(memory, key, field.label) if key and _may_reuse(entry, key, field, memory) else ""
     if _generic_label(field.label) and not (entry and entry.always_use):
         value = ""
+    if key == "city" and field.kind == "dropdown" and value.strip():
+        # A place picker lists every Austin. "Austin, TX" says which one.
+        value = stored_value(memory, "location", field.label) or value
     ruled = bool(key and value.strip() and match and match.reason in {"exact", "tokens", "subset", "learned"})
     if ruled:
         written = _write_for(page, field, value, resume_path, key)
@@ -1166,7 +1169,8 @@ def _dropdown_queries(raw: str) -> list[str]:
     plain = re.sub(r"\s*\([^)]*\)", "", raw).strip()
     words = re.sub(r"[^\w']+", " ", plain).split()
     queries = [""]
-    for query in (raw, plain, " ".join(words)):
+    # A place search ("Austin, TX") often only knows the city name.
+    for query in (raw, plain, " ".join(words), plain.split(",")[0].strip() if "," in plain else ""):
         if query and query not in queries:
             queries.append(query)
     for count in range(len(words) - 1, 1, -1):

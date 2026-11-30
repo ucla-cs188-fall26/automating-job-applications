@@ -35,7 +35,7 @@ _DEGREES = {
     "bachelor's": "bachelor", "bachelors": "bachelor", "ba": "bachelor", "b.a.": "bachelor",
     "ms": "master", "m.s.": "master", "master": "master", "master's": "master", "masters": "master",
     "phd": "phd", "ph.d.": "phd", "ph.d": "phd", "doctorate": "phd",
-    "associate": "associate", "high school": "high school",
+    "associate": "associate", "associate's": "associate", "high school": "high school",
 }
 _YES = {"yes", "y", "true"}
 _NO = {"no", "n", "false"}
@@ -125,6 +125,9 @@ def _bucket(value: str) -> str:
         return _COUNTRIES[text].casefold()
     if text in _DEGREES:
         return _DEGREES[text]
+    # Greenhouse spells them "Bachelor's Degree", "Master's Degree".
+    if (degree := re.sub(r"\s+degree$", "", text)) in _DEGREES:
+        return _DEGREES[degree]
     parsed = parse_date(value)
     if parsed:
         return f"{parsed[0]:04d}-{parsed[1]:02d}"
@@ -158,6 +161,22 @@ def _salary_hits(value: str, options: list[str]) -> list[str]:
     if salary is None:
         return []
     return [option for option in options if option.strip() and salary_contains(salary, option)]
+
+
+def _place_hits(value: str, options: list[str]) -> list[str]:
+    """"Austin, TX" is "Austin, Texas, United States", not "Austin, Minnesota" or "Austintown, Ohio"."""
+    city, _, region = value.partition(",")
+    city, region = city.strip().casefold(), region.strip().casefold()
+    if not city or not region:
+        return []
+    names = {region, _STATES.get(region, "").casefold()} | {code for code, name in _STATES.items() if name.casefold() == region}
+    names.discard("")
+    hits = []
+    for option in options:
+        parts = [part.strip().casefold() for part in option.split(",")]
+        if len(parts) > 1 and parts[0] == city and any(part in names for part in parts[1:]):
+            hits.append(option)
+    return hits
 
 
 def _strip_dial_code(option: str) -> str:
@@ -221,6 +240,9 @@ def resolve_option(value: str, options: list[str], *, key: str | None = None, qu
         return None
     if key in _NO_SUBSTRING:
         return None
+    place_hits = _place_hits(value, options)
+    if len(place_hits) == 1:
+        return place_hits[0]
     phrase_hits = [option for option in options if option.strip().casefold() not in _EMPTY and _phrase_in(value, _strip_dial_code(option))]
     if len(phrase_hits) == 1:
         return phrase_hits[0]
