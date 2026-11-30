@@ -93,6 +93,19 @@ AskFn = Callable[[Asked], UserAnswer]
 EventFn = Callable[[dict], None]
 
 
+class _Deferred(Exception):
+    """Raised instead of asking while the page's known fields are still being filled."""
+
+    def __init__(self, key: str, fact=None) -> None:
+        super().__init__(key)
+        self.key = key
+        self.fact = fact
+
+
+def _defer(asked: Asked) -> UserAnswer:
+    raise _Deferred(asked.key)
+
+
 @dataclass
 class FieldOutcome:
     label: str
@@ -192,26 +205,38 @@ def fill_form(
             # Fields on one page share a budget scaled to the field count. The page budget is advances.
             cap = max(12, len(snap.fields) * 3 + 4)
             field_steps = 0
-            while field_steps < cap:
+            # Everything already known on the page is filled first. Questions for the user wait until then,
+            # and are asked in page order. A field a new answer reveals is again filled first if it is known.
+            deferred: dict[tuple[str, str, int], _Deferred] = {}
+            while field_steps < cap and len(deferred) <= cap:
                 if stop and stop():
                     run.error = "Fill cancelled."
                     break
                 snap = extract_page(page)
-                field = _next_field(snap, handled)
+                field = _next_field(snap, handled | set(deferred))
+                waiting = None
                 if field is None:
-                    break
-                field_steps += 1
+                    field = _next_field(snap, handled)
+                    if field is None:
+                        break
+                    waiting = deferred[(field.section, field.label.casefold(), field.group)]
+                ident = (field.section, field.label.casefold(), field.group)
                 if field.heading and field.heading != heading:
                     heading = field.heading
                     _emit(events, {"type": "step", "heading": heading})
                 try:
                     if preserve_existing and not _missing(field) and not _invalid(page, field.uid):
                         outcome = _outcome(field, None, "keep", field.value, asked=False, from_memory=False)
+                    elif waiting is not None:
+                        outcome = _ask_deferred(page, field, memory, resume_path, ask, run, snap, waiting)
                     else:
-                        outcome = _decide_and_write(page, field, memory, resume_path, ask, llm, run, snapshot=snap)
+                        outcome = _decide_and_write(page, field, memory, resume_path, _defer, llm, run, snapshot=snap)
+                except _Deferred as later:
+                    deferred[ident] = later
+                    continue
                 except Exception as exc:  # noqa: BLE001 — one stuck widget should not end the whole page
                     outcome = _outcome(field, None, "error", type(exc).__name__, asked=False, from_memory=False)
-                ident = (field.section, field.label.casefold(), field.group)
+                field_steps += 1
                 # An invalid or empty answer is asked again. Three tries, then we stop looping.
                 if _invalid(page, field.uid) and asks.get(ident, 0) < 3:
                     asks[ident] = asks.get(ident, 0) + 1
@@ -642,6 +667,15 @@ def _status_outcome(page, field, memory, resume_path, ask, run: FormRun, snapsho
     return _ask_or_saved(page, field, memory, resume_path, ask, _label_key(field), fact=verdict)
 
 
+def _ask_deferred(page, field, memory, resume_path, ask, run: FormRun, snapshot, waiting: _Deferred) -> FieldOutcome:
+    """Ask a question held back during the known pass. An answer given since may already settle it."""
+    if waiting.fact is not None:
+        settled = _status_outcome(page, field, memory, resume_path, ask, run, snapshot)
+        if settled is not None:
+            return settled
+    return _ask_or_saved(page, field, memory, resume_path, ask, waiting.key, fact=waiting.fact)
+
+
 def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None) -> FieldOutcome:
     entry = memory.get(key)
     if entry and entry.source.startswith("profile_exact:"):
@@ -661,6 +695,8 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None)
                 _clear_field(page, field)
             except Exception:
                 pass
+    if ask is _defer:
+        raise _Deferred(key, fact)
     question = question_for(field.label)
     if field.kind == "dropdown":
         offered = _peek_dropdown(page, field)
