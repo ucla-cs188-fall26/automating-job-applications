@@ -1420,7 +1420,8 @@ def _invalid(page, uid: str) -> bool:
           if (el.getAttribute("aria-invalid") === "true") return true;
           if (el.willValidate && typeof el.checkValidity === "function" && !el.checkValidity()) return true;
           const box = el.parentElement;
-          return !!(box && box.querySelector("[role=alert]"));
+          // An empty live region kept for later messages is not an error.
+          return !!(box && [...box.querySelectorAll("[role=alert]")].some((alert) => (alert.textContent || "").trim()));
         }""",
         uid,
     ))
