@@ -367,6 +367,13 @@ def render(key: str, stored: str, *, kind: str, options: list[str], question: st
         if rendered is None:
             canon = canonicalize(key, stored)
             rendered = render_availability(canon, kind=kind, input_type=input_type) if canon else None
+        if rendered is None and kind in {"select", "combobox", "radio", "dropdown"}:
+            # A pick from the form's own choices (a notice window, not a date) is written as picked.
+            # A search-select's options are read only when it opens, where the pick must match exactly.
+            wanted = " ".join(stored.split()).casefold()
+            if kind == "dropdown" and not options:
+                return stored
+            return next((option for option in options if " ".join(option.split()).casefold() == wanted), "")
         return rendered if rendered is not None else ""
     if kind == "multicheck" and key == "race":
         return stored

@@ -238,7 +238,8 @@ def fill_form(
                     outcome = _outcome(field, None, "error", type(exc).__name__, asked=False, from_memory=False)
                 field_steps += 1
                 # An invalid or empty answer is asked again. Three tries, then we stop looping.
-                if _invalid(page, field.uid) and asks.get(ident, 0) < 3:
+                # A skipped field wrote nothing, so a required box still reads invalid: asking again would only repeat the skip.
+                if outcome.action != "skip" and _invalid(page, field.uid) and asks.get(ident, 0) < 3:
                     asks[ident] = asks.get(ident, 0) + 1
                     try:
                         _clear_field(page, field)
@@ -280,7 +281,11 @@ def fill_form(
         run.current_step = final_snapshot.progress
         run.unresolved = [item.label for item in final_snapshot.fields if item.required and _missing(item)]
         run.validation_errors = page.locator('input:invalid, select:invalid, textarea:invalid, [aria-invalid=true]').evaluate_all(
-            "els => els.filter(el => el.getClientRects().length).map(el => el.validationMessage || el.getAttribute('aria-label') || 'Invalid field')"
+            # A required checkbox group often marks every box "required", so the boxes left unticked read invalid
+            # even once one is ticked. The group is answered.
+            "els => els.filter(el => el.getClientRects().length && !(el.type === 'checkbox' && el.name"
+            " && document.querySelector(`input[type=checkbox][name=\"${CSS.escape(el.name)}\"]:checked`)))"
+            ".map(el => el.validationMessage || el.getAttribute('aria-label') || 'Invalid field')"
         )
         run.submits = int(page.evaluate("() => window.__pocketSubmits || 0") or 0)
         if "/submitted" in page.url:
@@ -729,6 +734,9 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None)
         if stated:
             memory.put(fact.key, stated, always_use=True, sensitive=True, source="answer")
     written = _write_for(page, field, stored, resume_path, key) if stored.strip() else ""
+    if not written and answer.value.strip() and answer.value != stored:
+        # The saved fact (a start date) is kept, but this form's own choice (a notice window) is what was picked.
+        written = _write_for(page, field, answer.value, resume_path, key)
     if not written and field.value and not is_blank(field.value):
         _clear_field(page, field)
     return _outcome(field, key, "ask", written, asked=True, from_memory=False)

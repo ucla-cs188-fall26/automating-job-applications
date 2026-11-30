@@ -143,9 +143,15 @@ _EXTRACT = r"""
     });
   }
   // A legend over two or more checkboxes is one question ("select all that apply"), not a pile of unlabelled boxes.
+  // A lone box labelled only "I agree" under a legend is asked as the legend: that is what is being agreed to.
+  const agreedTo = new Map();
   for (const set of document.querySelectorAll("fieldset")) {
     const legend = set.querySelector(":scope > legend");
     const boxes = [...set.querySelectorAll("input[type=checkbox]")].filter((box) => visible(box) && !consumed.has(box));
+    if (legend && boxes.length === 1 && clean(textOf(legend)) && /^(i )?(agree|accept|acknowledge|confirm|understand|certify|consent)( and (agree|accept|acknowledge|confirm|understand|certify|consent))?\.?$|^yes\.?$/i.test(labelFor(boxes[0]))) {
+      agreedTo.set(boxes[0], clean(textOf(legend)));
+      note(boxes[0], legend);
+    }
     if (!legend || boxes.length < 2) continue;
     boxes.forEach((box) => consumed.add(box));
     const options = boxes.map((box) => ({ label: clean(labelFor(box) || textOf(box.parentElement) || box.value), uid: stamp(box) }));
@@ -184,7 +190,7 @@ _EXTRACT = r"""
       && /autofill with resume/i.test(document.body.innerText) && document.querySelectorAll('input[type=file]').length === 1;
     const workday = /\.myworkday(?:jobs|site)\.com$/.test(location.hostname);
     const workdaySelect = workday && el.tagName === 'BUTTON' && el.getAttribute('aria-haspopup') === 'listbox' && el.name;
-    let label = workdayResume ? "Resume" : (labelFor(el) || (type === "file" ? heading(el) : ""));
+    let label = workdayResume ? "Resume" : agreedTo.has(el) ? agreedTo.get(el) : (labelFor(el) || (type === "file" ? ownTitle(el) || heading(el) : ""));
     if (workdaySelect) {
       const lab = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
       label = lab ? clean(textOf(lab)) : clean(label.replace(textOf(el), '').replace(/\brequired\b/ig, ''));
