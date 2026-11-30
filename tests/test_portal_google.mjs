@@ -228,17 +228,17 @@ test('Fill sends the URL and remembered model, answers an inline question, and r
 
   socket.emit({type:'ask',key:'gender',label:'Gender',question:'Gender?',kind:'dropdown',options:['Woman','Man'],sensitive:true});
   assert.equal(env.get('askCard').hidden,false);
-  assert.equal(env.get('askRememberRow').hidden,false);
+  assert.equal(env.get('askRememberLabel').hidden,false);
   assert.equal(env.get('askRemember').checked,false);
   const [control]=env.get('askControl').children;
   assert.equal(control.tag,'select');
   control.value='Woman';
   env.get('askSend').handlers.click();
-  assert.deepEqual(socket.sent[1],{type:'answer',value:'Woman',skip:false,always_use:false});
+  assert.deepEqual(socket.sent[1],{type:'answer',value:'Woman',skip:false,always_use:true});
   assert.equal(env.get('askCard').hidden,true);
 
   socket.emit({type:'ask',key:'referrer',label:'Referrer',question:'Who referred you?',kind:'text',options:[],sensitive:false});
-  assert.equal(env.get('askRememberRow').hidden,true);
+  assert.equal(env.get('askRememberLabel').hidden,true);
   env.get('askSkip').handlers.click();
   assert.deepEqual(socket.sent[2],{type:'answer',value:'',skip:true,always_use:false});
 
