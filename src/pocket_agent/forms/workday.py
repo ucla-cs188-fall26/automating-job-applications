@@ -219,7 +219,7 @@ class WorkdayAccounts:
             if ("uppercase character" in body and not any(c.isupper() for c in password)) or (
                 "special character" in body and password.isalnum()
             ):
-                return AccountStep(message="The configured password does not meet this Workday page's uppercase/special-character requirements. Set POCKET_AGENT_ACCOUNT_PASSWORD to a matching password.")
+                return AccountStep(message="Your saved Workday password does not meet this page's uppercase or special-character requirements. Change it in the app, or set POCKET_AGENT_ACCOUNT_PASSWORD to a password that does. No account request was sent.")
         if creating:
             try:
                 # Save generated credentials BEFORE creating the account, including when verification is required.

@@ -454,6 +454,12 @@ function askControl(event) {
   if (event.kind === 'multicheck' && options.length) return choiceBoxes(options, true);
   if (event.kind === 'radio' && options.length) return choiceBoxes(options, false);
   let control;
+  if (event.kind === 'password') {
+    // An existing account's password for the account step. Sent once; never saved as an answer.
+    control = document.createElement('input'); control.type = 'password'; control.autocomplete = 'current-password';
+    control.id = 'askValue'; control.maxLength = 200;
+    return [control, () => control.value];
+  }
   if (event.kind === 'typeahead' && options.length) {
     // A search box on the form, so typing stays allowed; its suggestions come along.
     control = document.createElement('input'); control.setAttribute('list', 'askSuggestions');
@@ -496,6 +502,7 @@ function sendAnswer(skip) {
   const alwaysUse = !skip && desk.asking && desk.asking.sensitive && !$('askRemember').checked;
   desk.socket.send(JSON.stringify({type:'answer', value, skip, always_use: alwaysUse, question_id: desk.asking ? desk.asking.question_id : ''}));
   logLine(skip ? 'Skipped: ' + desk.asking.label : 'Answered: ' + desk.asking.label);
+  if (desk.asking.kind === 'password') $('askControl').replaceChildren();
   desk.asking = null; setPhase('filling');
 }
 const deskEvents = {
@@ -581,6 +588,59 @@ $('aiSave').addEventListener('click', async () => {
 $('aiForget').addEventListener('click', async () => {
   try { aiStatus = await api('/api/ai/' + $('model').value, {method:'DELETE'}); renderAI(); notice('Saved API key removed.'); }
   catch (error) { notice(error.message, true); }
+});
+
+// Workday account settings show only for a Workday link. The password goes to Keychain and is never shown again.
+let workdayStatus = null, workdayLoading = false;
+function workdayLink() {
+  try { return /(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i.test(new URL($('jobUrl').value.trim()).hostname); } catch { return false; }
+}
+function renderWorkday() {
+  const show = workdayLink();
+  if (show && !workdayStatus) { loadWorkday(); return; }
+  $('workdaySetup').hidden = !show;
+  if (!show) return;
+  const state = workdayStatus, on = state.enabled, editing = !$('workdayPasswordForm').hidden;
+  $('workdayAccounts').checked = on;
+  $('workdayActions').hidden = !on || state.password_from_env || editing;
+  $('workdayPasswordForm').hidden = !on || !editing;
+  $('workdaySetPassword').textContent = state.password_saved ? 'Change password' : 'Use my own password';
+  $('workdayForget').hidden = !state.password_saved;
+  $('workdayStatus').textContent = !on
+    ? "Turn this on to have Pocket Agent click Apply, then sign in or create an account with your profile email. You still finish email verification and CAPTCHAs."
+    : state.password_from_env ? 'New accounts use POCKET_AGENT_ACCOUNT_PASSWORD from the environment that started Pocket Agent.'
+    : state.password_saved ? "Uses your profile email. New accounts get the password you saved in this computer's Keychain."
+    : "Uses your profile email. Each new account gets its own generated password, saved in this computer's Keychain.";
+}
+async function loadWorkday() {
+  if (workdayLoading) return;
+  workdayLoading = true;
+  try { workdayStatus = await api('/api/workday'); }
+  catch (error) { notice(error.message, true); return; }
+  finally { workdayLoading = false; }
+  renderWorkday();
+}
+async function saveWorkday(body, message) {
+  try { workdayStatus = await api('/api/workday', {method:'PUT', body:JSON.stringify(body)}); if (message) notice(message); return true; }
+  catch (error) { notice(error.message, true); return false; }
+  finally { renderWorkday(); }
+}
+function closeWorkdayPassword() { $('workdayPassword').value = ''; $('workdayPasswordForm').hidden = true; renderWorkday(); }
+$('jobUrl').addEventListener('input', renderWorkday);
+$('workdayAccounts').addEventListener('change', () => saveWorkday({accounts: $('workdayAccounts').checked}));
+$('workdaySetPassword').addEventListener('click', () => { $('workdayPasswordForm').hidden = false; renderWorkday(); $('workdayPassword').focus(); });
+$('workdayCancel').addEventListener('click', closeWorkdayPassword);
+$('workdaySave').addEventListener('click', async () => {
+  const password = $('workdayPassword').value;
+  if (!password) { notice('Enter a password, or click Cancel.', true); return; }
+  $('workdaySave').disabled = true;
+  try { if (await saveWorkday({password}, "Workday password saved to this computer's Keychain.")) closeWorkdayPassword(); }
+  finally { $('workdaySave').disabled = false; }
+});
+$('workdayForget').addEventListener('click', async () => {
+  try { workdayStatus = await api('/api/workday/password', {method:'DELETE'}); notice('Saved Workday password removed. Each new account gets a generated password.'); }
+  catch (error) { notice(error.message, true); }
+  finally { renderWorkday(); }
 });
 
 async function restoreSession() {

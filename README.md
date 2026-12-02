@@ -172,7 +172,9 @@ uv sync --extra dev --extra accounts
 uv run pocket-agent fill 'WORKDAY_JOB_URL' --model none --interactive --workday-accounts
 ```
 
-It supports recognized employer URLs on `myworkdayjobs.com` and recruiting paths on `myworkdaysite.com`. It can create/sign into accounts using the resume/profile email and macOS Keychain credentials. Recognized registration consent is checked automatically. Optional `POCKET_AGENT_ACCOUNT_PASSWORD` supplies the new-account password; otherwise one is generated. No plaintext credential fallback is used.
+In the app (`pocket-agent ui`), paste a Workday link and tick **Sign in or create a Workday account for me** under the link box. The setting is kept in this computer's `config.yaml`. Then Fill clicks Apply and Apply Manually, signs in or creates the account, and keeps filling. When an account already exists and this computer has no password for it, the question card asks for it in a hidden field. That password is saved to Keychain only after Workday accepts it, and is never saved as an answer.
+
+It supports recognized employer URLs on `myworkdayjobs.com` and recruiting paths on `myworkdaysite.com`. It can create/sign into accounts using the resume/profile email and macOS Keychain credentials. Recognized registration consent is checked automatically. New accounts use, in order: `POCKET_AGENT_ACCOUNT_PASSWORD`, the password you saved with **Use my own password** in the app (kept in macOS Keychain, never in your profile), or a password generated for that account. The app and the terminal share the saved password. No plaintext credential fallback is used.
 
 CAPTCHA, email verification, MFA, SSO, and unsupported account layouts can require manual work. Custom domains are unsupported by the account adapter. Workday account/navigation tests use simulated forms; complete live signup compatibility is not established.
 

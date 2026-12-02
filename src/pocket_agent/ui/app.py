@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.datastructures import Headers
 
-from pocket_agent import ai_settings
+from pocket_agent import ai_settings, workday_settings
 from pocket_agent.account import auth
 from pocket_agent.account.client import ACCOUNT_ERROR_MESSAGES, AccountClient, AccountError, settings
 from pocket_agent.account.profile import missing_profile_fields, validate_account_profile
@@ -58,6 +58,11 @@ class AnswerBody(StrictBody):
 class AIBody(StrictBody):
     api_key: SecretStr | None = Field(default=None, max_length=500)
     model: str = Field(pattern=r"^[A-Za-z0-9._:/@-]{1,200}$")
+
+
+class WorkdayBody(StrictBody):
+    accounts: bool | None = None
+    password: SecretStr | None = Field(default=None, max_length=200)
 
 
 def project() -> tuple[str, str]:
@@ -230,6 +235,23 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
     def forget_ai_key(provider: Literal["gpt", "claude"]):
         ai_settings.forget_key(provider)
         return ai_settings.status()
+
+    @app.get("/api/workday")
+    def workday_status():
+        return workday_settings.status()
+
+    @app.put("/api/workday")
+    def save_workday(body: WorkdayBody):
+        password = body.password.get_secret_value() if body.password else ""
+        if password and (problem := workday_settings.problem(password)):
+            raise HTTPException(422, problem)
+        workday_settings.save(accounts=body.accounts, new_password=password or None)
+        return workday_settings.status()
+
+    @app.delete("/api/workday/password")
+    def forget_workday_password():
+        workday_settings.forget_password()
+        return workday_settings.status()
 
     @app.get("/api/account")
     def account_snapshot(account=Depends(signed_in)):

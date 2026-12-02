@@ -20,6 +20,12 @@ from pocket_agent.account.runner import AccountFill, account_fill
 from pocket_agent.forms.engine import Asked, UserAnswer, fill_form
 
 Model = Literal["none", "gpt", "claude"]
+# Apply, Apply Manually, Sign In or Create Account, and the fills between them. The terminal allows the same.
+_ACCOUNT_STEPS = 20
+_GATE_HELP = {
+    "start": "This is the job posting, not the form. Click Apply in the browser window, then Continue on this page.",
+    "login": "Sign in or create an account in the browser window, then click Continue on this page.",
+}
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,8 @@ class Desk:
         self._subscribers: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
         self._worker: threading.Thread | None = None
         self._cancel = False
+        self._workday = None  # The Workday account adapter for the URL being filled, kept across Continue.
+        self._quiet_gates = False
 
     def subscribe(self) -> asyncio.Queue:
         """A queue of events for one websocket. A reconnecting tab gets the open question again."""
@@ -240,9 +248,19 @@ class Desk:
                     decider = create_decider(command.model, profile, resume_text, home=run.home,
                                              log=lambda text: self.publish(Status(text)))
                     self.publish(Status("Filling in the browser window. Nothing is submitted."))
-                    result = fill_form(page, url, memory, run.resume, self._ask, decider,
-                                       events=self._engine_event, navigate=navigate, preserve_existing=not navigate,
-                                       stop=lambda: self._cancel)
+                    accounts = self._workday_accounts(url, profile, fresh=isinstance(command, Start))
+                    self._quiet_gates = accounts is not None
+
+                    def fill(first: bool):
+                        return fill_form(page, url, memory, run.resume, self._ask, decider,
+                                         events=self._engine_event, navigate=navigate and first,
+                                         preserve_existing=not (navigate and first), stop=lambda: self._cancel)
+
+                    try:
+                        result = fill(True)
+                        result = self._account_steps(accounts, page, result, fill)
+                    finally:
+                        self._quiet_gates = False
                     if decider is not None:
                         self.publish(Status(decider.backend.summary()))
                     done = _done(result, run)
@@ -256,6 +274,58 @@ class Desk:
             self.publish(Error("Answers from this fill could not be saved to your account. " + run.sync_error))
         self._finish(done)
 
+    def _workday_accounts(self, url: str, profile: dict, *, fresh: bool):
+        """The Workday account adapter when the user turned it on and this is a Workday career site, else None."""
+        from pocket_agent import workday_settings
+        from pocket_agent.forms.workday import KeychainCredentials, WorkdayAccounts, account_scope
+
+        if fresh:
+            self._workday = None
+        if not account_scope(url) or not workday_settings.enabled():
+            return None
+        if self._workday is not None and self._workday[0] == url:
+            return self._workday[1]
+        email = str(profile.get("email") or "")
+        try:
+            accounts = WorkdayAccounts(url, email, KeychainCredentials(), lambda _: self._ask_password(email),
+                                       default_password=workday_settings.password() or None)
+        except RuntimeError as exc:
+            self.publish(Error(f"{exc} Sign in or create the account in the browser window yourself."))
+            return None
+        self._workday = (url, accounts)
+        return accounts
+
+    def _account_steps(self, accounts, page, result, fill):
+        """Clear Workday's Apply, sign-in and sign-up pages, filling again after each one that moved."""
+        outcomes = list(result.outcomes)
+        said = False
+        for _ in range(_ACCOUNT_STEPS):
+            if accounts is None or not result.gate or result.error or result.submits or self._cancel:
+                break
+            step = accounts.step(page, result.gate)
+            said = bool(step.message) and not step.progressed  # The page still needs the user; the message says how.
+            if step.message:
+                self.publish(Status(step.message))
+            if not step.progressed:
+                break
+            result = fill(False)
+            outcomes += result.outcomes
+        if result.gate and accounts is not None and not said:
+            self.publish(Status(_GATE_HELP.get(result.gate) or _gate_text(result.gate)))
+        result.outcomes = outcomes
+        return result
+
+    def _ask_password(self, email: str) -> str:
+        """The existing account's password, asked on the question card. Never stored as a form answer."""
+        import uuid
+
+        question = Ask("workday_password", "Workday account",
+                       f"An account for {email} already exists on this Workday site, and this computer does not have "
+                       "its password. Enter it, or skip to sign in yourself in the browser window.",
+                       "password", [], False, question_id=uuid.uuid4().hex)
+        answer = self._wait(question)
+        return "" if answer is None else answer.value
+
     def _finish(self, done: Done) -> None:
         with self._lock:
             self._phase, self._asking = Phase.IDLE, None
@@ -268,27 +338,39 @@ class Desk:
             asked.key, asked.label, asked.question, asked.kind, list(asked.options), asked.sensitive,
             question_id=uuid.uuid4().hex,
         )
-        with self._lock:
-            self._phase, self._asking = Phase.ASKING, question
-        self.publish(question)
-        try:
-            answer = self._answers.get(timeout=30 * 60)
-        except queue.Empty:
-            return UserAnswer("", skip=True)
-        if answer.skip or self._cancel:
+        answer = self._wait(question)
+        if answer is None:
             return UserAnswer("", skip=True)
         # Sensitive answers are remembered unless the ask card's "Don't remember this" box is checked.
         if asked.sensitive:
             return UserAnswer(answer.value, always_use=answer.always_use, forget=not answer.always_use)
         return UserAnswer(answer.value, always_use=False)
 
+    def _wait(self, question: Ask) -> Answer | None:
+        """Show a question and wait for its answer. None when skipped, cancelled, or left for 30 minutes."""
+        with self._lock:
+            self._phase, self._asking = Phase.ASKING, question
+        self.publish(question)
+        try:
+            answer = self._answers.get(timeout=30 * 60)
+        except queue.Empty:
+            return None
+        if answer.skip or self._cancel:
+            return None
+        return answer
+
     def _engine_event(self, event: dict) -> None:
         if event.get("type") == "step" and event.get("heading"):
             self.publish(Status(f"Section: {event['heading']}"))
         elif event.get("type") == "activity" and event.get("action") in {"fill", "ask"} and event.get("value"):
             self.publish(Status(f"Filled {event['label']} (from {event['source']})"))
-        elif event.get("type") == "gate":
-            self.publish(Status(f"This page needs you: {event['gate']}. Finish that step in the browser window, then click Continue."))
+        elif event.get("type") == "gate" and not self._quiet_gates:
+            # With Workday accounts on, the account step speaks after the gate instead.
+            self.publish(Status(_gate_text(event["gate"])))
+
+
+def _gate_text(gate: str) -> str:
+    return f"This page needs you: {gate}. Finish that step in the browser window, then click Continue."
 
 
 def _done(result, run: AccountFill) -> Done:

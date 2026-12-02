@@ -429,3 +429,125 @@ def test_environment_keys_still_win(client, monkeypatch):
     status = client.get("/api/ai").json()["claude"]
     assert status["key_from_env"] is True and status["model"] == "env-model" and status["model_from_env"] is True
     assert "env-key" not in client.get("/api/ai").text
+
+
+def test_workday_password_goes_to_keychain_and_is_never_returned(client, monkeypatch, tmp_path):
+    from pocket_agent import workday_settings
+
+    monkeypatch.delenv(workday_settings.ENV, raising=False)
+    assert client.get("/api/workday").json() == {"enabled": False, "password_saved": False, "password_from_env": False}
+    assert client.put("/api/workday", json={"accounts": True}).json()["enabled"] is True
+    assert client.put("/api/workday", json={"password": "short"}).status_code == 422
+    assert client.put("/api/workday", json={"password": " Padded-Pass1 "}).status_code == 422
+    saved = client.put("/api/workday", json={"password": "Chosen-Pass-123"})
+    assert saved.status_code == 200 and "Chosen" not in saved.text
+    assert saved.json() == {"enabled": True, "password_saved": True, "password_from_env": False}
+    assert client.ring.entries["password"] == "Chosen-Pass-123"
+    assert "Chosen" not in (tmp_path / "config.yaml").read_text() and workday_settings.enabled() is True
+    # The terminal and the Desk read the same password; the environment still wins.
+    assert workday_settings.password() == "Chosen-Pass-123"
+    monkeypatch.setenv(workday_settings.ENV, "From-Env-Pass-1")
+    assert workday_settings.password() == "From-Env-Pass-1" and client.get("/api/workday").json()["password_from_env"] is True
+    assert client.put("/api/workday", json={"password": "Evil-Pass-123"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.delete("/api/workday/password").json()["password_saved"] is False
+    assert "password" not in client.ring.entries
+    assert client.put("/api/workday", json={"accounts": False}).json()["enabled"] is False
+
+
+WORKDAY = "https://example.wd5.myworkdayjobs.com/en-US/External/job/Example/Engineer_R1"
+
+
+class GatedFill:
+    """The engine on a Workday posting: stops at each gate in turn, then reaches Review."""
+
+    def __init__(self, gates):
+        self.gates, self.calls = list(gates), []
+
+    def __call__(self, page, url, memory, resume, ask, decider, **options):
+        self.calls.append(options)
+        if options.get("events") and self.gates:
+            options["events"]({"type": "gate", "gate": self.gates[0]})
+        return FormRun(url=url, gate=self.gates.pop(0)) if self.gates else FormRun(url=url, status="review")
+
+
+def fake_workday(monkeypatch, steps, seen):
+    """A Workday account adapter that plays the given steps and records what the Desk gave it."""
+    from pocket_agent.forms import workday
+    from pocket_agent.forms.workday import AccountStep
+
+    class Accounts:
+        def __init__(self, url, email, credentials, password_prompt, *, default_password=None):
+            seen.append({"url": url, "email": email, "default_password": default_password})
+            self.prompt = password_prompt
+
+        def step(self, page, gate):
+            action = steps.pop(0)
+            if action == "ask":
+                seen.append({"typed": self.prompt("Existing Workday password: ")})
+                return AccountStep(True, "Signed in to Workday.")
+            seen.append({"gate": gate})
+            return action
+
+    monkeypatch.setattr(workday, "WorkdayAccounts", Accounts)
+    monkeypatch.setattr(workday, "KeychainCredentials", lambda: object())
+
+
+def test_desk_clears_workday_apply_and_sign_in_when_turned_on(monkeypatch, tmp_path):
+    from pocket_agent import workday_settings
+    from pocket_agent.forms.workday import AccountStep
+
+    seen, engine = [], GatedFill(["start", "start", "login"])
+    fake_workday(monkeypatch, [AccountStep(True, "Opened the Workday application."),
+                               AccountStep(True, "Opened the Workday application."), "ask"], seen)
+    monkeypatch.setattr(desk_module, "fill_form", engine)
+    with make_client(monkeypatch, tmp_path, profile=ready_profile()) as client:
+        monkeypatch.delenv(workday_settings.ENV, raising=False)
+        workday_settings.save(accounts=True, new_password="Chosen-Pass-123")
+        with client.websocket_connect(WS) as socket:
+            socket.send_json({"type": "start", "url": WORKDAY})
+            events = receive_until(socket, "ask")
+            ask = events[-1]
+            assert ask["kind"] == "password" and ask["key"] == "workday_password" and ask["sensitive"] is False
+            assert "already exists" in ask["question"]
+            socket.send_json({"type": "answer", "value": "Existing-Pass-9", "question_id": ask["question_id"]})
+            events += receive_until(socket, "done")
+    texts = [e.get("text", "") for e in events]
+    assert texts.count("Opened the Workday application.") == 2 and "Signed in to Workday." in texts
+    assert not any("This page needs you" in text for text in texts)  # The account step spoke instead.
+    assert events[-1] == {"type": "done", "status": "review", "unresolved": []}
+    assert seen[0] == {"url": WORKDAY, "email": ready_profile()["data"]["email"], "default_password": "Chosen-Pass-123"}
+    assert {"typed": "Existing-Pass-9"} in seen
+    # The first fill loads the page; the fills after each account step continue on it.
+    assert [(c["navigate"], c["preserve_existing"]) for c in engine.calls] == [(True, False)] + [(False, True)] * 3
+    # The password was never stored as an answer.
+    assert all("Existing-Pass-9" not in str(answer) for answer in client.state.saved_answers)
+
+
+def test_desk_leaves_workday_steps_to_the_user_when_off_or_stuck(monkeypatch, tmp_path):
+    from pocket_agent import workday_settings
+    from pocket_agent.forms.workday import AccountStep
+
+    seen = []
+    fake_workday(monkeypatch, [AccountStep(message="Complete Workday email verification in the browser, then continue here.")], seen)
+    with make_client(monkeypatch, tmp_path, profile=ready_profile()) as client:
+        with client.websocket_connect(WS) as socket:
+            monkeypatch.setattr(desk_module, "fill_form", GatedFill(["start"]))
+            socket.send_json({"type": "start", "url": WORKDAY})
+            events = receive_until(socket, "done")
+            assert seen == []  # Off by default.
+            assert any(e.get("text", "").startswith("This page needs you: start") for e in events)
+            assert events[-1]["status"] == "blocked"
+
+            workday_settings.save(accounts=True)
+            monkeypatch.setattr(desk_module, "fill_form", GatedFill(["login"]))
+            socket.send_json({"type": "start", "url": WORKDAY})
+            events = receive_until(socket, "done")
+            texts = [e.get("text", "") for e in events]
+            assert seen[-1] == {"gate": "login"} and any(t.startswith("Complete Workday email verification") for t in texts)
+            assert not any("This page needs you" in text for text in texts) and events[-1]["status"] == "blocked"
+
+            monkeypatch.setattr(desk_module, "fill_form", GatedFill(["login"]))
+            socket.send_json({"type": "start", "url": "https://jobs.example.test/apply"})
+            events = receive_until(socket, "done")
+            assert seen[-1] == {"gate": "login"}  # Not a Workday site: the adapter is not used.
+            assert any(e.get("text", "").startswith("This page needs you: login") for e in events)

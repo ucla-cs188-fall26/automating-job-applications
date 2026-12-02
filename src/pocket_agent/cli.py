@@ -595,6 +595,7 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
     if args.workday_accounts:
         from getpass import getpass
         from pocket_agent.forms.workday import KeychainCredentials, WorkdayAccounts, account_scope
+        from pocket_agent import workday_settings
 
         if not resume.exists():
             print("Workday account creation needs your resume at ~/.pocket-agent/resume.pdf or --resume PATH.")
@@ -608,7 +609,7 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
             return 1
         try:
             password_prompt = (lambda _: "") if args.unattended else getpass
-            accounts = WorkdayAccounts(args.url, str(profile.get("email") or ""), KeychainCredentials(), password_prompt, default_password=os.environ.get("POCKET_AGENT_ACCOUNT_PASSWORD"))
+            accounts = WorkdayAccounts(args.url, str(profile.get("email") or ""), KeychainCredentials(), password_prompt, default_password=workday_settings.password() or None)
         except RuntimeError as exc:
             print(str(exc))
             return 1
