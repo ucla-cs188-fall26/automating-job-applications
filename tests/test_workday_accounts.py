@@ -331,3 +331,14 @@ def test_workday_registration_rejection_is_not_reported_as_success(page):
     assert not step.progressed
     assert 'Workday rejected' in step.message
     assert 'Invalid Username/Password' in step.message
+
+
+def test_an_existing_account_is_reported_as_such_not_as_a_new_sign_up(page):
+    page.set_content("""<form onsubmit="event.preventDefault(); document.getElementById('note').textContent = 'An account already exists for this email address.'">
+      <p id=note></p><label>Email<input type="email" data-automation-id="email"></label>
+      <label>Password<input type="password"></label><label>Verify New Password<input type="password"></label>
+      <button type="submit">Create Account</button></form>""")
+    adapter = WorkdayAccounts(URL, "person@example.test", Vault(), lambda _: "")
+    step = adapter.step(page, "login")
+    assert step.progressed and step.message == "An account already exists for person@example.test. Signing in instead."
+    assert adapter.recover_existing is True

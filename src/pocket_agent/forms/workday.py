@@ -69,6 +69,9 @@ def new_password() -> str:
     return "".join(chars)
 
 
+_EXISTS = r"already (?:exists|registered)|account (?:already exists|exists)|email.*already (?:in use|used)"
+
+
 @dataclass
 class AccountStep:
     progressed: bool = False
@@ -152,7 +155,7 @@ class WorkdayAccounts:
                     page.wait_for_timeout(750)
                     return AccountStep(True, "Opened the Workday application.")
             return AccountStep(message="Open Apply Manually in the browser to continue.")
-        if re.search(r"already (?:exists|registered)|account (?:already exists|exists)|email.*already (?:in use|used)", body):
+        if re.search(_EXISTS, body):
             self.recover_existing = True
         password_fields = _visible(page.locator('input[type="password"]'))
         # If no password field is shown, open the sign-in dialog rather than touching application fields.
@@ -248,6 +251,10 @@ class WorkdayAccounts:
         response_text = page.locator("body").inner_text().casefold()
         if re.search(r"invalid username\s*/\s*password|invalid (?:username|password)|incorrect password", response_text):
             return AccountStep(message="Workday rejected the account request: Invalid Username/Password. The control was activated, but account creation did not succeed. Check the account email/password or use an existing account; no automatic retry was sent.")
+        if creating and re.search(_EXISTS, response_text):
+            # The next step opens Sign In and asks for that account's password.
+            self.recover_existing = True
+            return AccountStep(True, f"An account already exists for {self.email}. Signing in instead.")
         if not creating:
             try:
                 # A typed password is stored only after Workday accepts it, so a typo cannot lock later runs.
@@ -258,7 +265,9 @@ class WorkdayAccounts:
             from pocket_agent.forms.reader import extract_page
             if extract_page(page).gate not in {"login", "verification", "captcha"}:
                 self.credentials.put(self.scope, self.email, password, pending=False)
-        return AccountStep(True, "Sent the Workday account request; credentials are stored in macOS Keychain.")
+        if not creating:
+            return AccountStep(True, "Signed in to Workday. The password is saved in macOS Keychain.")
+        return AccountStep(True, "Sent the Workday sign-up. The password is saved in macOS Keychain.")
 
     @staticmethod
     def _type_credential(field, value: str) -> None:
