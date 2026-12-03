@@ -551,3 +551,69 @@ def test_desk_leaves_workday_steps_to_the_user_when_off_or_stuck(monkeypatch, tm
             events = receive_until(socket, "done")
             assert seen[-1] == {"gate": "login"}  # Not a Workday site: the adapter is not used.
             assert any(e.get("text", "").startswith("This page needs you: login") for e in events)
+
+
+def fake_watcher(monkeypatch, reasons):
+    """A page watcher that answers each poll from the list, then keeps waiting."""
+    from pocket_agent.ui import watch
+
+    class Watcher:
+        made = 0
+
+        def __init__(self, page):
+            Watcher.made += 1
+
+        def poll(self, wait_ms=500):
+            import time
+            time.sleep(0.01)
+            return reasons.pop(0) if reasons else None
+
+    monkeypatch.setattr(watch, "PageWatcher", Watcher)
+    return Watcher
+
+
+def test_a_blocked_fill_watches_the_page_and_picks_up_by_itself(monkeypatch, tmp_path):
+    engine = GatedFill(["login"])
+    monkeypatch.setattr(desk_module, "fill_form", engine)
+    fake_watcher(monkeypatch, [None, None, "you moved on in the browser"])
+    with make_client(monkeypatch, tmp_path, profile=ready_profile()) as client:
+        with client.websocket_connect(WS) as socket:
+            socket.send_json({"type": "start", "url": "https://jobs.example.test/apply", "model": "none"})
+            first = receive_until(socket, "done")
+            assert first[-1]["status"] == "blocked"
+            events = receive_until(socket, "done")
+    assert events[0] == {"type": "watch", "active": True}
+    texts = [e.get("text") for e in events]
+    assert "Picked up: you moved on in the browser." in texts
+    assert {"type": "watch", "active": False} in events and events[-1]["status"] == "review"
+    # The pick-up is a Continue: the page already open, the user's edits kept.
+    assert [(c["navigate"], c["preserve_existing"]) for c in engine.calls] == [(True, False), (False, True)]
+    assert [r[1:3] for r in client.state.records] == [("https://jobs.example.test/apply", "blocked"),
+                                                     ("https://jobs.example.test/apply", "review")]
+
+
+def test_stop_watching_and_continue_both_end_the_watch(monkeypatch, tmp_path):
+    engine = GatedFill(["login", "login"])
+    monkeypatch.setattr(desk_module, "fill_form", engine)
+    watcher = fake_watcher(monkeypatch, [])
+    with make_client(monkeypatch, tmp_path, profile=ready_profile()) as client:
+        with client.websocket_connect(WS) as socket:
+            socket.send_json({"type": "start", "url": "https://jobs.example.test/apply"})
+            receive_until(socket, "done")
+            assert receive_until(socket, "watch")[-1] == {"type": "watch", "active": True}
+            assert receive_until(socket, "status")[-1]["text"].startswith("Watching the browser")
+            with client.websocket_connect(WS) as reloaded:
+                assert receive_until(reloaded, "watch")[-1]["active"] is True  # A reloaded tab sees the watch.
+            socket.send_json({"type": "unwatch"})
+            events = receive_until(socket, "status")
+            assert {"type": "watch", "active": False} in events and events[-1]["text"].startswith("Stopped watching the browser")
+            assert len(engine.calls) == 1  # Stopping the watch fills nothing.
+
+            socket.send_json({"type": "continue"})  # Blocked again, so a new watch starts...
+            receive_until(socket, "done")
+            assert receive_until(socket, "watch")[-1]["active"] is True and watcher.made == 2
+            receive_until(socket, "status")
+            socket.send_json({"type": "continue"})  # ...and Continue ends it and fills.
+            events = receive_until(socket, "done")
+            assert events[0] == {"type": "watch", "active": False} and events[-1]["status"] == "review"
+    assert len(engine.calls) == 3

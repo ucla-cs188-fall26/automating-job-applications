@@ -409,9 +409,10 @@ $('deleteData').addEventListener('click', async () => {
   finally { $('deleteData').disabled = false; }
 });
 $('reload').addEventListener('click', async () => { try { await reload(); notice('Account reloaded.'); } catch(error) { notice(error.message,true); } });
-const desk = {socket:null, phase:'idle', asking:null, control:null};
+const desk = {socket:null, phase:'idle', asking:null, control:null, watching:false};
 const fillStatus = {review:'Ready for your review. Check the browser window and click Submit yourself.',
   blocked:'The form needs you before it can continue. Finish the step in the browser window, then click Continue on this page.',
+  watching:'The form needs you before it can continue. Fix it in the browser window and filling picks up by itself, or click Continue on this page.',
   stopped:'The fill stopped before Review. Check the browser window.'};
 function logLine(text, error = false) {
   const item = document.createElement('li'); item.textContent = text; if (error) item.dataset.error = 'true';
@@ -507,9 +508,16 @@ function sendAnswer(skip) {
 }
 const deskEvents = {
   // A tab that reconnects mid-fill learns about it from the next status or question.
-  status: event => { logLine(event.text); if (desk.phase === 'idle') setPhase('filling'); },
+  // A watching message comes while idle: Fill and Continue stay available.
+  status: event => { logLine(event.text); if (desk.phase === 'idle' && !desk.watching) setPhase('filling'); },
   error: event => logLine(event.message, true),
   ask: showAsk,
+  // After a blocked fill the server watches the browser page and picks up by itself once it is fixed.
+  watch: event => {
+    desk.watching = event.active;
+    $('stopWatching').hidden = !event.active;
+    if (event.active) $('fillResult').textContent = fillStatus.watching;
+  },
   done: async event => {
     setPhase('idle');
     $('continueFill').hidden = event.status !== 'blocked';
@@ -535,8 +543,8 @@ desk.open = () => {
 desk.close = () => { const socket = desk.socket; desk.socket = null; if (socket) socket.close(); setPhase('idle'); };
 function startFill(message) {
   if (!desk.socket || desk.socket.readyState !== 1) throw new Error('Still connecting to Pocket Agent. Try again in a moment.');
-  $('fillLog').replaceChildren(); $('fillResult').textContent = ''; $('continueFill').hidden = true;
-  setPhase('filling');
+  $('fillLog').replaceChildren(); $('fillResult').textContent = ''; $('continueFill').hidden = true; $('stopWatching').hidden = true;
+  desk.watching = false; setPhase('filling');
   desk.socket.send(JSON.stringify({...message, model:$('model').value}));
 }
 $('applyForm').addEventListener('submit', event => {
@@ -549,6 +557,12 @@ $('applyForm').addEventListener('submit', event => {
   } catch (error) { notice(error.message, true); }
 });
 $('continueFill').addEventListener('click', () => { try { startFill({type:'continue'}); } catch (error) { notice(error.message, true); } });
+$('stopWatching').addEventListener('click', () => {
+  desk.watching = false;
+  if (desk.socket && desk.socket.readyState === 1) desk.socket.send(JSON.stringify({type:'unwatch'}));
+  $('stopWatching').hidden = true;
+  $('fillResult').textContent = fillStatus.blocked;
+});
 $('askSend').addEventListener('click', () => sendAnswer(false));
 $('askSkip').addEventListener('click', () => sendAnswer(true));
 try { const saved = localStorage.getItem('pocketModel'); if (['none','gpt','claude'].includes(saved)) $('model').value = saved; } catch {}

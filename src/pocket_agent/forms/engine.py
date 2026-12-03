@@ -285,13 +285,7 @@ def fill_form(
         final_snapshot = extract_page(page)
         run.current_step = final_snapshot.progress
         run.unresolved = [item.label for item in final_snapshot.fields if item.required and _missing(item)]
-        run.validation_errors = page.locator('input:invalid, select:invalid, textarea:invalid, [aria-invalid=true]').evaluate_all(
-            # A required checkbox group often marks every box "required", so the boxes left unticked read invalid
-            # even once one is ticked. The group is answered.
-            "els => els.filter(el => el.getClientRects().length && !(el.type === 'checkbox' && el.name"
-            " && document.querySelector(`input[type=checkbox][name=\"${CSS.escape(el.name)}\"]:checked`)))"
-            ".map(el => el.validationMessage || el.getAttribute('aria-label') || 'Invalid field')"
-        )
+        run.validation_errors = validation_errors(page)
         run.submits = int(page.evaluate("() => window.__pocketSubmits || 0") or 0)
         if "/submitted" in page.url:
             run.submits = max(run.submits, 1)
@@ -328,6 +322,21 @@ _APPLICATION_TAB = r"""
 def application_tab(page) -> str:
     """A posting that keeps its form on an "Application" tab: the tab's own link, opened like any page. "" if none."""
     return page.evaluate(_APPLICATION_TAB) or ""
+
+
+def validation_errors(page) -> list[str]:
+    """What the browser and the form mark invalid on the page, one message per field."""
+    return page.locator('input:invalid, select:invalid, textarea:invalid, [aria-invalid=true]').evaluate_all(
+        # A required checkbox group often marks every box "required", so the boxes left unticked read invalid
+        # even once one is ticked. The group is answered.
+        "els => els.filter(el => el.getClientRects().length && !(el.type === 'checkbox' && el.name"
+        " && document.querySelector(`input[type=checkbox][name=\"${CSS.escape(el.name)}\"]:checked`)))"
+        ".map(el => el.validationMessage || el.getAttribute('aria-label') || 'Invalid field')"
+    )
+
+
+def missing_required(snap: PageSnapshot) -> list[str]:
+    return [item.label for item in snap.fields if item.required and _missing(item)]
 
 
 def _missing(field: ExtractedField) -> bool:

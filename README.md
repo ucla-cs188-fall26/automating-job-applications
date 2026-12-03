@@ -100,6 +100,8 @@ The app opens at `http://127.0.0.1:8000`. Continue with Google once, upload your
 4. After an answer, filling continues. Login, CAPTCHA, email verification, and unsupported controls may need manual browser work.
 5. Review every value and submit manually.
 
+In the app, a fill that stops for you (a sign-in page, a required question you skipped, or a step that will not advance) is watched rather than abandoned. The log says "Watching the browser." Fix the page in the Chromium window and filling picks up by itself: right away when you click Next yourself or finish a sign-in, and 6 seconds after you stop typing when you fix errors on the same step. Picking up is the same as clicking **Continue on this page**, which you can still click to go at once. **Stop watching** turns it off. Watching also ends when you start another fill, close the window, or after 30 minutes. Nothing is ever submitted for you.
+
 In CLI interactive mode, a choice question lists the form's options by number; type a number (several, separated by commas, for "select all that apply"). Type `/skip` at a field question to leave it blank. At a recovery prompt, fix the page and press Enter to continue, or type `q` to stop.
 
 To upload a different resume for one CLI run:

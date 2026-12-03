@@ -59,7 +59,14 @@ class Done:
     type: Literal["done"] = "done"
 
 
-Event = Status | Ask | Error | Done
+@dataclass(frozen=True)
+class Watch:
+    """Whether the Desk is watching a blocked page, to pick up by itself once the user fixes it."""
+    active: bool
+    type: Literal["watch"] = "watch"
+
+
+Event = Status | Ask | Error | Done | Watch
 
 
 class _Message(BaseModel):
@@ -90,7 +97,23 @@ class Stop(_Message):
     type: Literal["stop"]
 
 
-Message = TypeAdapter(Annotated[Start | Continue | Answer | Stop, Field(discriminator="type")])
+class Unwatch(_Message):
+    """Stop watching the blocked page. The browser stays open."""
+    type: Literal["unwatch"]
+
+
+@dataclass(frozen=True)
+class _Resume:
+    """The watched page was fixed: continue as if the user clicked Continue."""
+    model: str
+
+
+@dataclass(frozen=True)
+class _EndWatch:
+    pass
+
+
+Message = TypeAdapter(Annotated[Start | Continue | Answer | Stop | Unwatch, Field(discriminator="type")])
 
 
 class Phase(Enum):
@@ -117,6 +140,8 @@ class Desk:
         self._worker: threading.Thread | None = None
         self._cancel = False
         self._workday = None  # The Workday account adapter for the URL being filled, kept across Continue.
+        self._watching = False
+        self._last_status = ""
         self._quiet_gates = False
 
     def subscribe(self) -> asyncio.Queue:
@@ -128,6 +153,8 @@ class Desk:
                 events.put_nowait(asdict(Status("A fill is running in the browser window.")))
             if self._asking is not None:
                 events.put_nowait(asdict(self._asking))
+            if self._watching:
+                events.put_nowait(asdict(Watch(True)))
         return events
 
     def unsubscribe(self, events: asyncio.Queue) -> None:
@@ -150,6 +177,12 @@ class Desk:
             return
         mismatch = False
         idle_stop = False
+        if isinstance(message, Unwatch):
+            with self._lock:
+                watching = self._watching
+            if watching:
+                self._commands.put(message)
+            return
         with self._lock:
             phase = self._phase
             if isinstance(message, Answer) and phase is Phase.ASKING:
@@ -203,8 +236,20 @@ class Desk:
         try:
             with sync_playwright() as playwright:
                 context = page = None
+                watcher = model = None
                 while True:
-                    command = self._commands.get()
+                    command = self._commands.get() if watcher is None else self._watch_step(watcher, model)
+                    if command is None:
+                        continue
+                    if watcher is not None:
+                        watcher = None
+                        self._set_watching(False)
+                    if isinstance(command, (Unwatch, _EndWatch)):
+                        if isinstance(command, Unwatch):
+                            self.publish(Status("Stopped watching the browser. Click Continue on this page when it's ready."))
+                        continue
+                    if isinstance(command, _Resume):
+                        command = Continue(type="continue", model=command.model)
                     try:
                         if isinstance(command, Stop):
                             if context is not None:
@@ -219,6 +264,9 @@ class Desk:
                         if fresh:
                             page = context.new_page()
                         self._fill(page, command, navigate=fresh)
+                        model = command.model
+                        if self._last_status == "blocked" and not self._cancel:
+                            watcher = self._start_watch(page)
                     except Exception as exc:  # noqa: BLE001 — every fill must end with done so the tab can recover
                         self.publish(Error(_describe(exc)))
                         self._finish(Done("stopped"))
@@ -329,7 +377,52 @@ class Desk:
     def _finish(self, done: Done) -> None:
         with self._lock:
             self._phase, self._asking = Phase.IDLE, None
+            self._last_status = done.status
         self.publish(done)
+
+    def _set_watching(self, active: bool) -> None:
+        with self._lock:
+            self._watching = active
+        self.publish(Watch(active))
+
+    def _start_watch(self, page):
+        """Watch a blocked page so filling picks up once the user fixes it. None if the page cannot be watched."""
+        from pocket_agent.ui.watch import PageWatcher
+
+        if page is None or page.is_closed():
+            return None
+        try:
+            watcher = PageWatcher(page)
+        except Exception:  # noqa: BLE001 — Continue still works without the watch
+            return None
+        self._set_watching(True)
+        self.publish(Status("Watching the browser. Fix the page there and filling picks up by itself."))
+        return watcher
+
+    def _watch_step(self, watcher, model: str):
+        """One short wait on the watched page. A user command wins; a fixed page becomes a Continue."""
+        from pocket_agent.ui.watch import WatchEnded
+
+        try:
+            return self._commands.get_nowait()
+        except queue.Empty:
+            pass
+        try:
+            reason = watcher.poll()
+        except WatchEnded as ended:
+            self.publish(Status(f"Stopped watching: {ended}. Click Continue on this page when it's ready."))
+            return _EndWatch()
+        except Exception:  # noqa: BLE001 — a page that cannot be read is left to the Continue button
+            self.publish(Status("Stopped watching: the page could not be read. Click Continue on this page when it's ready."))
+            return _EndWatch()
+        if reason is None:
+            return None
+        with self._lock:
+            if self._phase is not Phase.IDLE or not self._commands.empty():
+                return None  # The user just started something; their command comes next.
+            self._phase = Phase.FILLING
+        self.publish(Status(f"Picked up: {reason}."))
+        return _Resume(model)
 
     def _ask(self, asked: Asked) -> UserAnswer:
         import uuid
