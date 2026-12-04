@@ -7,9 +7,10 @@ The filler uses rules and saved answers first. GPT or Claude can draft written r
 ## Final submission
 
 - **Branch:** `main`
-- **Commit:** [`d3cd684`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/d3cd684305ede87e5dbf2c474e3684efeaaad157). The commit after it only updates this README.
+- **Commit:** [`79d8b57`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/79d8b570fa3004480865b052125fd68a160a706a). The commit after it only updates this README.
+- **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: https://youtu.be/gArMA6p0zVo
 
-## Quick start (about 15 minutes)
+## Quick start (about 25 minutes)
 
 These steps run the Pocket Agent app. It fills a job application in a browser window on your computer and asks you anything it can't answer. If it gets stuck, it continues on its own after you fix the problem. It never clicks Submit.
 
@@ -53,25 +54,37 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 2. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
 3. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. A fill can't start until the profile is complete. Made-up values are fine.
 
-### 5. Fill an application (about 5 minutes)
+### 5. Scenario 1: a Greenhouse application (about 5 minutes)
 
-1. Under **Apply**, paste this application link, leave **AI drafting** set to **Off**, and click **Fill**:
+A single-page application with no account to create.
+
+1. Under **Apply**, paste this link, leave **AI drafting** set to **Off**, and click **Fill**:
 
    ```text
    https://boards.greenhouse.io/figma/jobs/6178851004
    ```
 
-   Any Greenhouse, Lever, Ashby, or Workday application link works the same way.
-2. A Chromium window opens and fills the form. The app shows one live line, for example "Filling Contact Information · 5 filled".
-3. When a question card appears, answer it or click **Skip**.
-4. The fill stops at the review step. Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
+2. A Chromium window opens and fills your contact details, education, links, and resume. The app shows one live line, for example "Filling Contact Information · 5 filled".
+3. When a question card appears, answer it, or click **Skip**.
+4. The fill stops before Submit, and the app shows a summary such as "9 filled · 3 answered by you". Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
 
-### See auto-resume
+**Optional: Ask AI for this.** Set **AI drafting** to Claude or GPT, and save your own API key and model ID in the panel that opens. Cards for written questions, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
 
-1. Start a fill, and click **Skip** on a required question.
-2. The fill gets stuck, and the app says it is watching the browser.
-3. Answer that question yourself in the Chromium window.
-4. About 6 seconds after you stop typing, the app shows "Picked up: …" and filling continues without a click. **Continue on this page** and **Stop watching** are still there if you want them.
+### 6. Scenario 2: a Workday application with account creation (about 10 minutes)
+
+A multi-step application behind a Workday account.
+
+**Before you start:**
+- This creates a real account in that employer's Workday, using the email in your profile. Use your own email in **Just the missing details**, not the sample resume's made-up one, so the verification email reaches you.
+- Use a posting whose address contains `myworkdayjobs.com`. A company's own domain isn't supported.
+
+1. Under **Apply**, paste the Workday job link.
+2. Tick **Sign in or create a Workday account for me**. To choose the password yourself, click **Use my own password**. Otherwise Pocket Agent makes one. Either way, it is kept in your Mac's Keychain.
+3. Click **Fill**. Pocket Agent clicks **Apply** and **Apply Manually**, creates the account or signs in, and fills each step: My Information, My Experience, and the application questions.
+4. **If it gets stuck** (an email to verify, a CAPTCHA, or a field Workday rejects), the app says it is watching the browser. Fix it in the Chromium window, for example by clicking the link in the verification email. About 6 seconds later the app shows "Picked up: …" and keeps filling. You don't click anything in the app.
+5. Answer any question cards. The fill stops at **Review**. **Don't submit it** unless you mean to apply.
+
+To see auto-resume on any form, click **Skip** on a required question, then answer it yourself in the Chromium window.
 
 ### If something goes wrong
 
@@ -82,6 +95,7 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 | `address already in use` | Something else is using port 8000. Stop it, then start the app again. |
 | Google says the app isn't verified, or access is blocked | Email the team to add your Google account, or use the terminal filler below. |
 | The fill says the profile is incomplete | Finish **Just the missing details** and click **Save missing details**. |
+| Workday doesn't create the account | Check the link contains `myworkdayjobs.com`, and that your profile email is real. Some Workday sites need you to finish sign-up by hand; fix it in Chromium and the fill picks up. |
 
 ### Without signing in: the terminal filler
 
