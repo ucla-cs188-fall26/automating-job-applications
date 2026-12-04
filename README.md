@@ -2,12 +2,12 @@
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
-The filler uses rules and saved answers first. GPT or Claude can draft written responses and research salary expectations when needed. Job search, fit scoring, and an application tracker are also available.
+It fills from your profile and saved answers first. If you turn on AI, you can ask GPT or Claude to draft a written answer, and nothing is filled until you approve it.
 
 ## Final submission
 
 - **Branch:** `main`
-- **Commit:** [`79d8b57`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/79d8b570fa3004480865b052125fd68a160a706a). The commit after it only updates this README.
+- **Commit:** [`79d8b57`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/79d8b570fa3004480865b052125fd68a160a706a). Commits after it only update this README.
 - **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: https://youtu.be/gArMA6p0zVo
 
 ## Quick start (about 25 minutes)
@@ -93,243 +93,64 @@ To see auto-resume on any form, click **Skip** on a required question, then answ
 | `Account login requires macOS Keychain` | Run `uv sync --extra dev --extra accounts` again. The `accounts` part is required. |
 | `Set SUPABASE_URL and SUPABASE_ANON_KEY` | Create `.env` (step 2) in the folder you start the app from. |
 | `address already in use` | Something else is using port 8000. Stop it, then start the app again. |
-| Google says the app isn't verified, or access is blocked | Email the team to add your Google account, or use the terminal filler below. |
+| Google says the app isn't verified, or access is blocked | Email the team to add your Google account. |
 | The fill says the profile is incomplete | Finish **Just the missing details** and click **Save missing details**. |
 | Workday doesn't create the account | Check the link contains `myworkdayjobs.com`, and that your profile email is real. Some Workday sites need you to finish sign-up by hand; fix it in Chromium and the fill picks up. |
 
-### Without signing in: the terminal filler
+## How a fill works
 
-This runs the same filler with a fictional local profile and asks its questions in the terminal. It doesn't need `.env` or Google:
+1. Pocket Agent opens the application in a Chromium window on your computer and reads each step's questions.
+2. It fills what it already knows from your profile, your resume, and answers you saved earlier, and uploads your resume.
+3. It asks you, as a card in the app, only the questions it can't answer. Cards use the form's own choices: a menu, Yes/No, tick boxes, or a date. Click **Skip** to leave one blank.
+4. It moves through the steps with the form's Next and Continue buttons and stops before Submit. Review every value and submit it yourself.
 
-```bash
-uv run pocket-agent init --no-pull --yes
-uv run pocket-agent fill 'https://boards.greenhouse.io/figma/jobs/6178851004' --model none --interactive
-```
+**When it gets stuck** (a sign-in page, a required question you skipped, an email to verify, or a step that won't advance), the app says it is watching the browser. Fix the page in the Chromium window and filling picks up by itself: right away when you click Next or finish signing in, or about 6 seconds after you stop typing. **Continue on this page** picks up at once, and **Stop watching** turns watching off. Watching also ends when you start another fill, close the window, or after 30 minutes.
 
-Type an answer at each question, or type `/skip`. If it gets stuck, fix the page in the browser and press Enter. Auto-resume is only in the app.
+## AI drafting (optional)
 
-## Set up your profile and resume
+AI is off by default, and everything above works without it. To turn it on:
 
-Start with the blank [profile.example.yaml](profile.example.yaml) skeleton, fill in your facts, and save it as **`~/.pocket-agent/profile.yaml`**. The root-level `profile.yaml` in your checkout is not the profile the program reads by default.
+1. Next to **Fill**, set **AI drafting** to **Claude** or **GPT**.
+2. In the panel that opens, enter your own API key and a model ID from your account, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
 
-Replace the generated sample resume at **`~/.pocket-agent/resume.pdf`** with your actual resume. The installer creates fictional Jordan Hale sample files for first-time setup.
+Question cards that the AI can help with then show **Ask AI for this**: written questions such as "Why do you want to join us?", skill questions with a Yes option, and salary. The draft appears in the card's answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose. Questions about identity, demographics, work authorization, and passwords never get an AI draft.
 
-Keep education, work history, skills, links, and work authorization in the structured profile. Use `YYYY-MM` for education and employment dates. Resume parsing supplies recognized contact details; it does not populate every structured profile field.
-
-For facts absent from your resume, use the `personal` section:
-
-```yaml
-personal:
-  address_line_1: "YOUR STREET ADDRESS"
-  city: "YOUR CITY"
-  region: "YOUR STATE OR REGION"
-  postal_code: "YOUR POSTAL CODE"
-  country: "YOUR COUNTRY"
-```
-
-Put reusable application answers under `form_answers`. Sensitive answers require `always_use: true`. Answers are matched to a site's options by meaning, so "Not a veteran" fills "I am not a protected veteran"; when no single option clearly means your answer, you are asked:
-
-```yaml
-form_answers:
-  how_did_you_hear: Simplify
-  race: {value: "YOUR ANSWER", always_use: true}
-  hispanic: {value: "YOUR ANSWER", always_use: true}
-  salary_expectation: {value: "YOUR ANNUAL BASE TARGET", always_use: true}
-```
-
-Explicit demographic answers are reused. Missing demographic answers are asked directly, even when the survey is voluntary. Identity is not inferred from your resume. Other unknown optional fields may remain unchanged.
-
-## Run the filler
-
-### Without AI
-
-No API key is needed:
-
-```bash
-uv run pocket-agent fill 'APPLICATION_URL' --model none --interactive
-```
-
-### With GPT
-
-Set these in the same terminal that launches the program:
-
-```bash
-export OPENAI_API_KEY='YOUR_API_KEY'
-export POCKET_AGENT_AI_MODEL='YOUR_OPENAI_MODEL_ID'
-export POCKET_AGENT_AI_MAX_CALLS=3
-
-uv run pocket-agent fill 'APPLICATION_URL' --model gpt --interactive
-```
-
-`POCKET_AGENT_AI_MODEL` must be a model ID available to your API account. Despite its name, `--model gpt` selects the provider; the environment variable selects the actual model. GPT is the default provider when `--model` is omitted.
-
-### With Claude
-
-```bash
-export ANTHROPIC_API_KEY='YOUR_API_KEY'
-export POCKET_AGENT_AI_MODEL='YOUR_CLAUDE_MODEL_ID'
-
-uv run pocket-agent fill 'APPLICATION_URL' --model claude --interactive
-```
-
-Environment settings last for the current terminal session. Missing API credentials or a missing model ID produces a configuration error.
-
-### Pocket Agent app
-
-```bash
-uv run --env-file .env pocket-agent ui
-```
-
-The app opens at `http://127.0.0.1:8000`. Continue with Google once, upload your resume, and answer the remaining questions. Paste an application link and click Fill. A Chromium window on your computer fills the form from your account, and questions it cannot answer appear in the app. The terminal shares the same sign-in. Choose Off, GPT, or Claude for AI drafting next to the Fill button. For GPT or Claude, paste your API key and model ID there. The key is kept in the macOS Keychain. The app needs a Supabase project. [Pocket Agent accounts](docs/MULTI_USER.md) explains the setup.
-
-### During a run
-
-1. The program opens the application, reads its fields, and fills known facts.
-2. It uploads your resume and advances through supported Next/Continue controls.
-3. Once every known field on the page is filled, missing facts prompt you, in page order, with the form's own choices: a menu, radio or tick boxes, Yes/No, or a date. Eligible written questions and salary fields can use AI.
-4. After an answer, filling continues. Login, CAPTCHA, email verification, and unsupported controls may need manual browser work.
-5. Review every value and submit manually.
-
-In the app, a fill that stops for you (a sign-in page, a required question you skipped, or a step that will not advance) is watched rather than abandoned. The app says it is watching the browser. Fix the page in the Chromium window and filling picks up by itself: right away when you click Next yourself or finish a sign-in, and 6 seconds after you stop typing when you fix errors on the same step. Picking up is the same as clicking **Continue on this page**, which you can still click to go at once. **Stop watching** turns it off. Watching also ends when you start another fill, close the window, or after 30 minutes. Nothing is ever submitted for you.
-
-In CLI interactive mode, a choice question lists the form's options by number; type a number (several, separated by commas, for "select all that apply"). Type `/skip` at a field question to leave it blank. At a recovery prompt, fix the page and press Enter to continue, or type `q` to stop.
-
-To upload a different resume for one CLI run:
-
-```bash
-uv run pocket-agent fill 'APPLICATION_URL' --model none --interactive --resume '/absolute/path/resume.pdf'
-```
-
-## When AI is used and what it costs
-
-| Situation | Behavior |
+| Situation | What happens |
 | --- | --- |
-| Known profile or saved answer | Fill directly; no API call |
-| Simple supported Yes/No question about a listed skill | Answer from profile skills; no API call |
-| Missing personal fact or preference | Ask you; no paid guess |
-| Required written response | Ask AI to draft from resume/profile evidence; validate before filling |
-| Required salary expectation without a reusable target | Research a new-grad annual base-salary range for the role/location and use its midpoint |
-| Cached response for an identical request | Reuse it and validate again; no API call |
-| Invalid AI output, exhausted budget, or API failure | Fall back to rules and user input |
+| A fact from your profile or a saved answer | Filled directly, with no AI |
+| A missing personal fact or preference | You are asked; the AI never guesses it |
+| A written question | You can click **Ask AI for this** for a draft from your resume |
+| A salary question with no saved target | **Ask AI for this** looks up a range for the role and location, with sources |
+| An oddly worded field, or a status question like "Are you authorized to work in the US?" | The AI may match it to a fact you already gave |
 
-Salary research requires provider-hosted web search support. The log shows the proposed amount, currency, range, and source links. Missing citations, old evidence, unclear context, or unsupported options cause a fallback to your input. A saved salary target avoids this research call.
+Each Fill or Continue makes at most 3 AI requests (set `POCKET_AGENT_AI_MAX_CALLS` before starting the app to change it). After an API error, no more requests are made in that fill. Requests are billed to your own key.
 
-**The default limit is 3 API requests per CLI fill run**, shared by writing and salary research. The app applies this limit separately to each Fill or Continue. Lower it before launching:
+## Workday accounts
 
-```bash
-export POCKET_AGENT_AI_MAX_CALLS=1
-```
+Many Workday sites need an account before the form. To let Pocket Agent handle it, paste a Workday link and tick **Sign in or create a Workday account for me** under the link box. Fill then clicks **Apply** and **Apply Manually**, signs in or creates the account with your profile's email, and keeps filling.
 
-The program stops further paid attempts after an API failure. The limit counts requests, not dollars; token usage and hosted searches affect the price. Use `--model none` to disable AI entirely.
+- New accounts use the password you saved with **Use my own password**, or one Pocket Agent generates. Either way it is kept in your Mac's Keychain, never in your profile.
+- If an account already exists and this Mac has no password for it, a card asks for it in a hidden field. It is saved only after Workday accepts it.
+- Supported: employer links on `myworkdayjobs.com` and recruiting paths on `myworkdaysite.com`. A company's own domain isn't.
+- CAPTCHA, email verification, two-factor sign-in, and single sign-on need you to finish them in the browser. Filling picks up afterwards.
 
-Identical requests are cached locally for 24 hours. The key includes the provider, model, complete prompt and evidence, and generation settings. Changes to those inputs invalidate the cache. Generated responses are not promoted into reusable answer memory.
+## Your data
 
-### Reading AI logs
+- **Your account** (Supabase) holds your profile, your resume in a private storage bucket that only your account can read, your saved answers, and your fill history.
+- **Your Mac's Keychain** holds your sign-in, your AI key, and your Workday passwords.
+- **During a fill**, your profile and resume are copied into a private temporary folder, which is deleted when the fill ends.
+- **What leaves your computer:** the form's own site receives what is filled and uploaded. With AI on, your AI provider receives the question, the job description, and the relevant parts of your resume, never your email, phone, or demographic answers.
 
-Illustrative output:
+See [Pocket Agent accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
 
-```text
-[AI] Request #1: gpt / YOUR_MODEL_ID — answer generation.
-[AI] Response #1 received in 1.2s; checking whether it can be used.
-[AI] Reusing cached response; no API request.
-[AI] Requests attempted: 1; responses received: 1; completed: 1; failed: 0; cached: 1; skipped: 0.
-```
-
-Logs appear in the terminal or the app. A received response does not mean its answer was accepted or filled. Summary counts measure actual request attempts, not rule matches.
-
-## Unattended mode
-
-```bash
-uv run pocket-agent fill 'APPLICATION_URL' --model gpt --unattended
-```
-
-This mode uses rules, saved answers, and eligible AI responses without terminal questions. Unresolved fields or browser gates stop progress. The browser stays open until you close it; add `--close-on-finish` to exit automatically, or `--headless` to run without a window.
-
-Read `~/.pocket-agent/last-fill-report.json` for status, current step, unresolved questions, validation errors, and AI request counts:
-
-| Status | Meaning |
-| --- | --- |
-| `review` | A review step was recognized with no known blockers |
-| `blocked` | A gate, missing required answer, validation error, or execution error remains |
-| `stopped` | Review was not established |
-
-An unknown current step does not establish completion. Unattended exit codes are `0` for review, `2` for an incomplete run without an execution error, and `1` for an execution error or detected submission. Use `--interactive` to override a saved unattended setting.
-
-## Workday accounts on macOS
-
-General filling accepts application URLs from different platforms; support depends on their controls and layout. Workday has an additional opt-in account adapter:
-
-```bash
-uv sync --extra dev --extra accounts
-uv run pocket-agent fill 'WORKDAY_JOB_URL' --model none --interactive --workday-accounts
-```
-
-In the app (`pocket-agent ui`), paste a Workday link and tick **Sign in or create a Workday account for me** under the link box. The setting is kept in this computer's `config.yaml`. Then Fill clicks Apply and Apply Manually, signs in or creates the account, and keeps filling. When an account already exists and this computer has no password for it, the question card asks for it in a hidden field. That password is saved to Keychain only after Workday accepts it, and is never saved as an answer.
-
-It supports recognized employer URLs on `myworkdayjobs.com` and recruiting paths on `myworkdaysite.com`. It can create/sign into accounts using the resume/profile email and macOS Keychain credentials. Recognized registration consent is checked automatically. New accounts use, in order: `POCKET_AGENT_ACCOUNT_PASSWORD`, the password you saved with **Use my own password** in the app (kept in macOS Keychain, never in your profile), or a password generated for that account. The app and the terminal share the saved password. No plaintext credential fallback is used.
-
-CAPTCHA, email verification, MFA, SSO, and unsupported account layouts can require manual work. Custom domains are unsupported by the account adapter. Workday account/navigation tests use simulated forms; complete live signup compatibility is not established.
-
-## Find jobs and track applications
-
-These commands are separate from filling. Default feeds are Simplify's new-grad and Summer 2027 internship lists; Greenhouse and Lever boards are optional sources.
-
-```bash
-uv run pocket-agent fetch
-uv run pocket-agent search software --location Austin
-uv run pocket-agent job JOB_ID
-uv run pocket-agent score JOB_ID
-uv run pocket-agent track add --job-id JOB_ID --status saved
-uv run pocket-agent track update --job-id JOB_ID --status applied
-uv run pocket-agent track list
-uv run pocket-agent track export applications.csv
-```
-
-Filling does not automatically mark a job as applied. Update the tracker after you submit.
-
-## Data and privacy
-
-The default data directory is `~/.pocket-agent/`; `POCKET_AGENT_HOME` overrides it.
-
-| File | Purpose |
-| --- | --- |
-| `profile.yaml` | Applicant facts and reusable answers |
-| `resume.pdf` | Default resume upload |
-| `config.yaml` | Configuration, including CLI unattended/resume settings |
-| `forms.sqlite` | Saved answers and learned field labels |
-| `ai-cache.sqlite` | Cached AI response text and source URLs; may contain applicant data |
-| `tracker.db` | Jobs and application statuses |
-| `ui-settings.json` | Desk provider and browser settings |
-| `last-fill-report.json` | Most recent unattended CLI report |
-
-AI requests send question wording, relevant resume/profile evidence, and page context to the selected provider. API keys come from environment variables. `[AI]` request logs omit prompts and credentials; CLI fill summaries can print filled values. Form filling and resume uploads send applicant data to the employer's site.
-
-Keep real profiles, resumes, reports, caches, and credentials out of Git. The bundled example applicant is fictional.
-
-## Development and limitations
+## Development
 
 ```bash
 uv run pytest
-uv run pocket-agent eval --suite smoke --backend mock --fail-under 1
-uv run pocket-agent eval-forms --suite easy --model none --out form-eval.json
 ```
 
-Focused hosted-AI and cost-control tests:
-
-```bash
-uv run pytest tests/test_ai_costs.py tests/test_cloud_forms.py tests/test_ai_answers.py tests/test_salary.py
-```
-
-Provider tests use mocked responses; passing them does not prove live API or employer-site compatibility. Current recovery tests include unresolved cases around invalid-answer retries and login/verification detection.
-
-Browser navigation uses regular Python/Playwright code. AI answers questions; it does not plan arbitrary browser actions or repair unsupported widgets. Always inspect generated prose and final field values.
-
-Older local-model chat, evaluation, training, snapshot, and MCP commands remain in the repository. Run `uv run pocket-agent --help` for the command inventory. Build history is in [docs/JOURNEY.md](docs/JOURNEY.md).
+Tests run against fictional forms and mocked AI responses, so passing them does not prove every live employer site works. Always check the filled values before you submit.
 
 ## License
 
-[MIT](LICENSE). Hosted model/API usage is billed separately by the provider.
-
-## Accounts
-
-Profiles, resumes, answers, and fill history live in a Supabase account, and the app runs on your own computer. Start it with `pocket-agent ui`. `pocket-agent fill URL --account --model none` runs the same account fill from the terminal with the same sign-in. See [Pocket Agent accounts](docs/MULTI_USER.md) and the [Google setup guide](docs/GOOGLE_SIGN_IN.md). Plain `pocket-agent fill URL` still uses your local files.
+[MIT](LICENSE). AI usage is billed separately by your provider.
