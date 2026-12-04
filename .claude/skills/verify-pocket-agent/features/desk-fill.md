@@ -5,7 +5,7 @@ The Apply section of `pocket-agent ui`. The user pastes a link and clicks Fill. 
 ## Sub-features
 - Start a fill from `#jobUrl` and `#fill`. A second Fill while one runs gets an error event.
 - Ask card (`#askCard`). A select, a date input, a textarea, or a text input, then `#askSend` or `#askSkip`. Sensitive questions also show `#askRemember` ("Always use this answer"), off by default.
-- Live log (`#fillLog`) of `status` and `error` events.
+- One live line (`#fillNow`): the current section and a count of filled fields, notes such as "Picked up: …", errors in red, then a summary when the fill ends.
 - Result (`#fillResult[data-status]`), one of `review`, `blocked`, or `stopped`.
 - Continue on this page (`#continueFill`) after a `blocked` result, which resumes on the open page.
 - History (`#runList`) gets the run, and non-sensitive answers appear under **Answers saved from your fills**.

@@ -59,7 +59,7 @@ function signOut() {
   $('profile').hidden = true; $('answers').hidden = true; $('apply').hidden = true;
   $('resumeState').textContent = 'Upload your resume first. We will fill in the details for you.';
   $('advanced').value = '{}'; $('resumeFile').value = '';
-  $('fillLog').replaceChildren(); $('fillResult').textContent = ''; $('askCard').hidden = true; $('continueFill').hidden = true;
+  resetProgress(); $('fillResult').textContent = ''; $('askCard').hidden = true; $('continueFill').hidden = true;
   if (desk.socket) { desk.socket.close(); desk.socket = null; }
   desk.phase = 'idle'; desk.asking = null;
 }
@@ -414,9 +414,23 @@ const fillStatus = {review:'Ready for your review. Check the browser window and 
   blocked:'The form needs you before it can continue. Finish the step in the browser window, then click Continue on this page.',
   watching:'The form needs you before it can continue. Fix it in the browser window and filling picks up by itself, or click Continue on this page.',
   stopped:'The fill stopped before Review. Check the browser window.'};
-function logLine(text, error = false) {
-  const item = document.createElement('li'); item.textContent = text; if (error) item.dataset.error = 'true';
-  $('fillLog').append(item);
+// One live line while filling, a short summary when it ends.
+const progress = {section:'', filled:0, answered:0, skipped:0, error:false};
+function resetProgress() {
+  Object.assign(progress, {section:'', filled:0, answered:0, skipped:0, error:false});
+  showNow('');
+}
+function showNow(text, error = false) {
+  const now = $('fillNow'); now.textContent = text; now.hidden = !text;
+  now.dataset.error = String(error); now.dataset.busy = String(desk.phase !== 'idle' && !error);
+}
+function progressText() {
+  const section = progress.section.replace(/[:\s]+$/, '');
+  return 'Filling' + (section ? ' ' + section : '') + (progress.filled ? ' · ' + progress.filled + ' filled' : '');
+}
+function summaryText() {
+  const parts = [[progress.filled, 'filled'], [progress.answered, 'answered by you'], [progress.skipped, 'skipped']];
+  return parts.filter(([count]) => count).map(([count, what]) => count + ' ' + what).join(' · ') || 'Nothing was filled.';
 }
 function setPhase(phase) {
   desk.phase = phase;
@@ -502,15 +516,23 @@ function sendAnswer(skip) {
   // The box is an opt-out. Unchecked means this answer is remembered on this computer.
   const alwaysUse = !skip && desk.asking && desk.asking.sensitive && !$('askRemember').checked;
   desk.socket.send(JSON.stringify({type:'answer', value, skip, always_use: alwaysUse, question_id: desk.asking ? desk.asking.question_id : ''}));
-  logLine(skip ? 'Skipped: ' + desk.asking.label : 'Answered: ' + desk.asking.label);
+  progress[skip ? 'skipped' : 'answered'] += 1;
   if (desk.asking.kind === 'password') $('askControl').replaceChildren();
-  desk.asking = null; setPhase('filling');
+  desk.asking = null; setPhase('filling'); showNow(progressText());
 }
 const deskEvents = {
   // A tab that reconnects mid-fill learns about it from the next status or question.
   // A watching message comes while idle: Fill and Continue stay available.
-  status: event => { logLine(event.text); if (desk.phase === 'idle' && !desk.watching) setPhase('filling'); },
-  error: event => logLine(event.message, true),
+  status: event => {
+    if (desk.phase === 'idle' && !desk.watching) setPhase('filling');
+    const kind = event.kind || 'note';
+    if (kind === 'section') progress.section = event.text;
+    if (kind === 'filled') progress.filled += 1;
+    if (kind === 'detail') return;
+    progress.error = false;
+    showNow(kind === 'note' ? event.text : progressText());
+  },
+  error: event => { progress.error = true; showNow(event.message, true); },
   ask: showAsk,
   // After a blocked fill the server watches the browser page and picks up by itself once it is fixed.
   watch: event => {
@@ -520,6 +542,7 @@ const deskEvents = {
   },
   done: async event => {
     setPhase('idle');
+    if (!progress.error) showNow(summaryText());
     $('continueFill').hidden = event.status !== 'blocked';
     const unresolved = event.unresolved.length ? ' Still unanswered: ' + event.unresolved.join(', ') + '.' : '';
     $('fillResult').textContent = fillStatus[event.status] + unresolved; $('fillResult').dataset.status = event.status;
@@ -543,7 +566,9 @@ desk.open = () => {
 desk.close = () => { const socket = desk.socket; desk.socket = null; if (socket) socket.close(); setPhase('idle'); };
 function startFill(message) {
   if (!desk.socket || desk.socket.readyState !== 1) throw new Error('Still connecting to Pocket Agent. Try again in a moment.');
-  $('fillLog').replaceChildren(); $('fillResult').textContent = ''; $('continueFill').hidden = true; $('stopWatching').hidden = true;
+  // Continue carries on with the same application, so its counts carry on too.
+  if (message.type === 'start') resetProgress(); else progress.error = false;
+  $('fillResult').textContent = ''; $('continueFill').hidden = true; $('stopWatching').hidden = true;
   desk.watching = false; setPhase('filling');
   desk.socket.send(JSON.stringify({...message, model:$('model').value}));
 }

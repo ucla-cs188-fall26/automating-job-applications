@@ -433,7 +433,7 @@ def test_e8_focused_answer_survives_reload_and_profile_edits_stay(tmp_path, monk
             page.wait_for_timeout(500)
             page.locator("#fill").click()
             if not gate.wait(15):
-                raise AssertionError(page.locator("#notice").inner_text() + " | " + page.locator("#fillLog").inner_text())
+                raise AssertionError(page.locator("#notice").inner_text() + " | " + page.locator("#fillNow").inner_text())
             preferred = page.locator("#questionList .question").filter(has_text="Preferred name").locator("input")
             salary = page.locator("#questionList .question").filter(has_text="Salary expectations").locator("input")
             preferred.fill("Local draft")

@@ -30,7 +30,10 @@ _GATE_HELP = {
 
 @dataclass(frozen=True)
 class Status:
+    """A line about the fill. The app shows notes on its live line and counts sections and filled fields there.
+    Details (AI requests and the like) are for other clients; the app does not show them."""
     text: str
+    kind: Literal["note", "section", "filled", "detail"] = "note"
     type: Literal["status"] = "status"
 
 
@@ -294,7 +297,7 @@ class Desk:
                     seed_memory(memory, profile, resume_path=str(run.resume))
                     resume_text = parse_resume(run.resume).get("text", "") if command.model != "none" else ""
                     decider = create_decider(command.model, profile, resume_text, home=run.home,
-                                             log=lambda text: self.publish(Status(text)))
+                                             log=lambda text: self.publish(Status(text, "detail")))
                     self.publish(Status("Filling in the browser window. Nothing is submitted."))
                     accounts = self._workday_accounts(url, profile, fresh=isinstance(command, Start))
                     self._quiet_gates = accounts is not None
@@ -310,7 +313,7 @@ class Desk:
                     finally:
                         self._quiet_gates = False
                     if decider is not None:
-                        self.publish(Status(decider.backend.summary()))
+                        self.publish(Status(decider.backend.summary(), "detail"))
                     done = _done(result, run)
                     if result.error:
                         self.publish(Error(result.error))
@@ -396,7 +399,8 @@ class Desk:
         except Exception:  # noqa: BLE001 — Continue still works without the watch
             return None
         self._set_watching(True)
-        self.publish(Status("Watching the browser. Fix the page there and filling picks up by itself."))
+        # The watch event already puts this on the page.
+        self.publish(Status("Watching the browser. Fix the page there and filling picks up by itself.", "detail"))
         return watcher
 
     def _watch_step(self, watcher, model: str):
@@ -454,9 +458,9 @@ class Desk:
 
     def _engine_event(self, event: dict) -> None:
         if event.get("type") == "step" and event.get("heading"):
-            self.publish(Status(f"Section: {event['heading']}"))
+            self.publish(Status(event["heading"], "section"))
         elif event.get("type") == "activity" and event.get("action") in {"fill", "ask"} and event.get("value"):
-            self.publish(Status(f"Filled {event['label']} (from {event['source']})"))
+            self.publish(Status(f"{event['label']} (from {event['source']})", "filled"))
         elif event.get("type") == "gate" and not self._quiet_gates:
             # With Workday accounts on, the account step speaks after the gate instead.
             self.publish(Status(_gate_text(event["gate"])))

@@ -617,3 +617,12 @@ def test_stop_watching_and_continue_both_end_the_watch(monkeypatch, tmp_path):
             events = receive_until(socket, "done")
             assert events[0] == {"type": "watch", "active": False} and events[-1]["status"] == "review"
     assert len(engine.calls) == 3
+
+
+def test_fill_lines_are_tagged_so_the_app_shows_one_live_line():
+    sent = []
+    desk = desk_module.Desk(lambda: None)
+    desk.publish = sent.append
+    desk._engine_event({"type": "step", "heading": "My Information"})
+    desk._engine_event({"type": "activity", "action": "fill", "label": "Email", "source": "resume", "value": "a@b.test"})
+    assert [(item.kind, item.text) for item in sent] == [("section", "My Information"), ("filled", "Email (from resume)")]

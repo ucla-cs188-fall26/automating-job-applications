@@ -70,7 +70,7 @@ def main() -> int:
             "filler_step": filler.locator(".step.active h2").first.inner_text() if filler.locator(".step.active h2").count() else None,
             "submits": filler.evaluate("() => window.__pocketSubmits || 0"),
             "questions_answered": answered,
-            "fill_log": page.locator("#fillLog").inner_text(),
+            "fill_status": page.locator("#fillNow").inner_text(),
             "result_text": page.locator("#fillResult").inner_text(),
             "history": page.locator("#runList").inner_text(),
             "saved_answers": page.locator("#questionList").inner_text(),

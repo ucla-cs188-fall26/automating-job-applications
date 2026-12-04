@@ -108,7 +108,7 @@ def test_signed_in_fill_with_inline_questions_reaches_review(tmp_path, monkeypat
             answered = answer_until_done(page)
             page.screenshot(path=str(ARTIFACTS / "app-review.png"), full_page=True)
 
-            assert page.locator("#fillResult").get_attribute("data-status") == "stopped", page.locator("#fillLog").inner_text()
+            assert page.locator("#fillResult").get_attribute("data-status") == "stopped", page.locator("#fillNow").inner_text()
             assert len(answered) == 2 and "Phone Device Type" in answered[0] and "How Did You Hear" in answered[1]
             expect(page.locator("#runList")).to_contain_text(FORMS_ORIGIN + "/form/prototype-demo")
             expect(page.locator("#fill")).to_be_enabled()

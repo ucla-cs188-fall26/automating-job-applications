@@ -93,7 +93,7 @@ Stable handles in the app (`ui/static/index.html`):
 
 - Sign-in: `#googleLogin`, `#logout`, `#identity`, `#workspace`.
 - Profile and answers: `#resumeFile`, `#profileForm`, `#questionList`.
-- Apply: `#jobUrl`, `#model`, `#fill`, `#continueFill`, `#askCard`, `#askQuestion`, `#askValue`, `#askRemember`, `#askSend`, `#askSkip`, `#fillLog`, `#fillResult[data-status]`.
+- Apply: `#jobUrl`, `#model`, `#fill`, `#continueFill`, `#askCard`, `#askQuestion`, `#askValue`, `#askRemember`, `#askSend`, `#askSkip`, `#fillNow` (the live line, then the summary), `#fillResult[data-status]`.
 - History: `#runList`.
 
 To seed a saved answer for the CLI, add it under `form_answers:` in `$POCKET_AGENT_HOME/profile.yaml` (see the README). In the app, answer it in the Answers section or during a fill. App answers live only in the fake account and disappear when the app stops.
@@ -103,7 +103,7 @@ To seed a saved answer for the CLI, add it under `form_answers:` in `$POCKET_AGE
 Everything goes under `$RUN/evidence/` and survives cleanup:
 
 - `cli-<id>/`: `stdout.txt` (the filled/skipped list and the final status line), `last-fill-report.json` (`status`, `current_step`, `unresolved`, `validation_errors`, `submits`, `ai`), `exit_code`, and `memory-keys.txt` (keys in `forms.sqlite` after the run, which is the saved-answer side effect).
-- `ui-<id>/`: `01-before-fill.png`, `02-question-N.png`, `03-end.png` (full page), `04-filler.png` (the filler's page), and `result.json` (status, filler step, submits, questions answered, the fill log, history, and saved answers).
+- `ui-<id>/`: `01-before-fill.png`, `02-question-N.png`, `03-end.png` (full page), `04-filler.png` (the filler's page), and `result.json` (status, filler step, submits, questions answered, the final status line, history, and saved answers).
 
 Proof standards:
 
