@@ -166,3 +166,17 @@ def test_busy_parser_imports_contacts_immediately(resume, monkeypatch):
             resume_import._PARSE_SLOTS.release()
     assert resume_import.BUSY_WARNING in result["warnings"]
     assert "education" not in result["profile"]
+
+
+def test_address_from_missing_details_reaches_the_filler(tmp_path):
+    # The app saves Street address and Postal code under location; Workday's address step fills from them.
+    from pocket_agent.forms.memory import Memory
+    from pocket_agent.forms.seed import seed_memory
+    profile = validate_account_profile({"name": "Jordan Hale", "location": {"address_line_1": "1 Test Way", "postal_code": "78701", "city": "Austin"}},
+                                       complete=False)
+    memory = Memory(tmp_path / "forms.sqlite")
+    try:
+        seed_memory(memory, profile)
+        assert memory.get("address_line").value == "1 Test Way" and memory.get("postal_code").value == "78701"
+    finally:
+        memory.close()

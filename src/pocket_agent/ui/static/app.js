@@ -172,12 +172,30 @@ function onboardingState() {
   const missing = (profile.onboarding || {}).missing_fields || [];
   $('apply').hidden = !hasResume || missing.length > 0;
   renderResumeSummary();
+  const fromResume = (profile.onboarding || {}).extracted_values || {};
   for (const control of Array.from($('profileForm').elements)) {
     if (!control.name || !control.closest) continue;
     const label = control.closest('label');
-    if (label) label.hidden = !showExtracted && Boolean(control.value.trim());
+    if (!label || label.closest('details')) continue;
+    label.hidden = !showExtracted && Boolean(control.value.trim());
+    markField(label, control, fromResume);
   }
   $('editExtracted').textContent = showExtracted ? 'Show only missing details' : 'Edit extracted details';
+}
+// Every field says the same way whether it is required, and whether its value came from the resume.
+const RESUME_PATHS = {name:'name', email:'email', phone:'phone', city:'location.city', region:'location.region', country:'location.country',
+  address_line_1:'location.address_line_1', postal_code:'location.postal_code', school:'education.0.school', degree:'education.0.degree',
+  graduation:'education.0.graduation', skills:'skills'};
+function markField(label, control, fromResume) {
+  let tag = label.querySelector(':scope > .field-tag');
+  if (!tag) { tag = document.createElement('span'); tag.className = 'field-tag'; label.insertBefore(tag, control.closest('label > *') || control); }
+  const path = RESUME_PATHS[control.name] || control.name;
+  const extracted = Object.keys(fromResume).some(key => key === path || key.startsWith(path + '.'));
+  const parts = [control.required ? 'Required' : 'Optional'];
+  if (!control.required && label.dataset.why) parts.push(label.dataset.why);
+  if (extracted && control.value.trim()) parts.push('From your resume');
+  tag.textContent = parts.join(' · ');
+  tag.dataset.required = String(control.required);
 }
 $('editExtracted').addEventListener('click', () => { showExtracted = !showExtracted; onboardingState(); });
 function repeatDetails() {
@@ -204,7 +222,7 @@ function repeatDetails() {
 function fillProfile() {
   const location = profile.location || {}, education = (profile.education || [])[0] || {};
   for (const name of ['name','email','phone']) setField(name, profile[name]);
-  for (const name of ['city','region','country']) setField(name, location[name]);
+  for (const name of ['address_line_1','city','region','postal_code','country']) setField(name, location[name]);
   for (const name of ['school','degree','graduation']) setField(name, education[name]);
   const citizenship = profile.citizenship || {};
   setField('citizenship_country', citizenship.country);
@@ -227,7 +245,7 @@ function buildProfile() {
   if (!data || Array.isArray(data) || typeof data !== 'object') throw new Error('The advanced profile must be a JSON object.');
   const field = name => $('profileForm').elements.namedItem(name).value.trim();
   for (const name of ['name','email','phone']) data[name] = field(name);
-  data.location = {...data.location, city:field('city'), region:field('region'), country:field('country')};
+  data.location = {...data.location, address_line_1:field('address_line_1'), city:field('city'), region:field('region'), postal_code:field('postal_code'), country:field('country')};
   const education = Array.isArray(data.education) ? data.education : [];
   data.education = [{...education[0],school:field('school'),degree:field('degree'),graduation:field('graduation')},...education.slice(1)];
   data.education.slice(1).forEach((school,offset) => {
@@ -267,10 +285,18 @@ $('resumeFile').addEventListener('change', async () => {
   const input = $('resumeFile'), file = input.files[0];
   if (!file) return;
   input.disabled = true;
+  const busy = on => {
+    // Reading a resume takes a few seconds. Say so clearly, and keep the profile from being edited meanwhile.
+    $('parseState').dataset.busy = String(on); $('uploadButton').dataset.busy = String(on);
+    $('uploadButton').textContent = on ? 'Reading…' : 'Upload';
+    for (const button of $('profileForm').querySelectorAll('button')) button.disabled = on;
+    $('profile').setAttribute('aria-busy', String(on));
+  };
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error('Choose a PDF resume, 10 MB or smaller.');
     const form = new FormData(); form.append('file',file); form.append('expected_revision',String(revision));
-    $('parseState').textContent = 'Reading your resume and filling your details…';
+    busy(true);
+    $('parseState').textContent = 'Reading your resume and filling in your details. This takes a few seconds.';
     try {
       const uploaded = await api('/api/account/resume', {method:'POST', body:form});
       profile = uploaded.profile.data; revision = uploaded.profile.revision; showExtracted = false;
@@ -280,7 +306,7 @@ $('resumeFile').addEventListener('change', async () => {
       $('parseState').textContent = message; notice(message,warnings.length > 0);
     } catch(error) { $('parseState').textContent = 'Resume import did not finish. Your previous profile is unchanged.'; throw error; }
   } catch(error) { notice(error.message, true); }
-  finally { input.disabled = false; input.value = ''; }
+  finally { busy(false); input.disabled = false; input.value = ''; }
 });
 function autosaveRecord(key, label, status) {
   if (!autosaves.has(key)) autosaves.set(key, {pending:null, inFlight:false, timer:null});

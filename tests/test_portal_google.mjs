@@ -19,7 +19,8 @@ function environment(path='/', search='', flow=null, {session=null, stored={}}={
     return {tag,value:'',hidden:true,disabled:false,dataset:{},handlers:{},textContent:'',children:[],
       addEventListener(event,handler){this.handlers[event]=handler;},
       replaceChildren(...nodes){this.children=nodes;},append(...nodes){this.children.push(...nodes);},
-      setAttribute(){},reset(){},focus(){},get checked(){return Boolean(this._checked);},set checked(v){this._checked=v;},
+      setAttribute(){},reset(){},focus(){},querySelector(){return null;},querySelectorAll(){return [];},closest(){return null;},
+      insertBefore(node){this.children.unshift(node);},get checked(){return Boolean(this._checked);},set checked(v){this._checked=v;},
       elements:{namedItem(){return element();}}};
   }
   if (flow) storage.set('pocketGoogleFlow',JSON.stringify(flow));
