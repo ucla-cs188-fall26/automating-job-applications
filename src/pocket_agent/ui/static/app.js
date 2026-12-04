@@ -415,9 +415,9 @@ const fillStatus = {review:'Ready for your review. Check the browser window and 
   watching:'The form needs you before it can continue. Fix it in the browser window and filling picks up by itself, or click Continue on this page.',
   stopped:'The fill stopped before Review. Check the browser window.'};
 // One live line while filling, a short summary when it ends.
-const progress = {section:'', filled:0, answered:0, skipped:0, error:false};
+const progress = {section:'', filled:0, answered:0, drafted:0, skipped:0, ai:0, error:false};
 function resetProgress() {
-  Object.assign(progress, {section:'', filled:0, answered:0, skipped:0, error:false});
+  Object.assign(progress, {section:'', filled:0, answered:0, drafted:0, skipped:0, ai:0, error:false});
   showNow('');
 }
 function showNow(text, error = false) {
@@ -429,7 +429,7 @@ function progressText() {
   return 'Filling' + (section ? ' ' + section : '') + (progress.filled ? ' · ' + progress.filled + ' filled' : '');
 }
 function summaryText() {
-  const parts = [[progress.filled, 'filled'], [progress.answered, 'answered by you'], [progress.skipped, 'skipped']];
+  const parts = [[progress.filled, 'filled'], [progress.answered, 'answered by you'], [progress.drafted, 'AI drafts used'], [progress.skipped, 'skipped'], [progress.ai, progress.ai === 1 ? 'AI request' : 'AI requests']];
   return parts.filter(([count]) => count).map(([count, what]) => count + ' ' + what).join(' · ') || 'Nothing was filled.';
 }
 function setPhase(phase) {
@@ -496,16 +496,47 @@ function askControl(event) {
   control.id = 'askValue';
   return [control, () => control.value];
 }
+// Put the AI's draft into the card's own control, so using it is one click and editing it is ordinary typing.
+function prefill(control, draft) {
+  const picks = draft.split('\n');
+  for (const button of control.querySelectorAll('[role=radio]')) button.setAttribute('aria-checked', String(button.dataset.value === draft));
+  for (const input of control.querySelectorAll('input[type=checkbox], input[type=radio]')) input.checked = picks.includes(input.value);
+  const field = control.matches('input, textarea, select') ? control : control.querySelector('input:not([type=checkbox]):not([type=radio]), textarea');
+  if (field) field.value = draft;
+}
 function showAsk(event) {
   desk.asking = event;
   $('askSection').textContent = event.label; $('askQuestion').textContent = event.question;
   const [control, read] = askControl(event);
   desk.control = control; desk.read = read;
+  $('askDraftNote').hidden = true;
+  $('askSend').textContent = 'Send answer';
+  const askAI = $('askAI');
+  askAI.hidden = !event.can_draft; askAI.disabled = false; askAI.textContent = 'Ask AI for this';
   $('askControl').replaceChildren(control);
   const remember = $('askRemember');
   remember.checked = false;
   $('askRememberLabel').hidden = !event.sensitive;
   setPhase('asking');
+}
+function askForDraft() {
+  if (!desk.asking) return;
+  $('askAI').disabled = true; $('askAI').textContent = 'Asking AI…';
+  desk.socket.send(JSON.stringify({type:'draft', question_id: desk.asking.question_id}));
+}
+function showDraft(event) {
+  if (!desk.asking || event.question_id !== desk.asking.question_id) return;
+  const note = $('askDraftNote'), askAI = $('askAI');
+  askAI.disabled = false; askAI.textContent = 'Ask AI again';
+  note.hidden = false;
+  if (!event.value) {
+    note.textContent = "The AI couldn't draft this from your resume. Type your own answer, or skip.";
+    return;
+  }
+  prefill(desk.control, event.value);
+  desk.asking.draft = event.value;
+  note.textContent = 'Drafted by AI from your resume. Use it as is, edit it first, or skip.';
+  $('askSend').textContent = 'Use this answer';
 }
 function sendAnswer(skip) {
   const value = skip ? '' : desk.read();
@@ -516,7 +547,8 @@ function sendAnswer(skip) {
   // The box is an opt-out. Unchecked means this answer is remembered on this computer.
   const alwaysUse = !skip && desk.asking && desk.asking.sensitive && !$('askRemember').checked;
   desk.socket.send(JSON.stringify({type:'answer', value, skip, always_use: alwaysUse, question_id: desk.asking ? desk.asking.question_id : ''}));
-  progress[skip ? 'skipped' : 'answered'] += 1;
+  const usedDraft = !skip && desk.asking.draft && value === desk.asking.draft;
+  progress[skip ? 'skipped' : usedDraft ? 'drafted' : 'answered'] += 1;
   if (desk.asking.kind === 'password') $('askControl').replaceChildren();
   desk.asking = null; setPhase('filling'); showNow(progressText());
 }
@@ -528,12 +560,15 @@ const deskEvents = {
     const kind = event.kind || 'note';
     if (kind === 'section') progress.section = event.text;
     if (kind === 'filled') progress.filled += 1;
+    if (kind === 'ai') progress.ai += 1;
     if (kind === 'detail') return;
     progress.error = false;
-    showNow(kind === 'note' ? event.text : progressText());
+    // A note or an AI line shows as it is; the AI finishing goes back to the progress line unless it has something to say.
+    showNow(kind === 'note' || kind === 'ai' || (kind === 'ai_done' && event.text) ? event.text : progressText());
   },
   error: event => { progress.error = true; showNow(event.message, true); },
   ask: showAsk,
+  draft: showDraft,
   // After a blocked fill the server watches the browser page and picks up by itself once it is fixed.
   watch: event => {
     desk.watching = event.active;
@@ -589,6 +624,7 @@ $('stopWatching').addEventListener('click', () => {
   $('fillResult').textContent = fillStatus.blocked;
 });
 $('askSend').addEventListener('click', () => sendAnswer(false));
+$('askAI').addEventListener('click', askForDraft);
 $('askSkip').addEventListener('click', () => sendAnswer(true));
 try { const saved = localStorage.getItem('pocketModel'); if (['none','gpt','claude'].includes(saved)) $('model').value = saved; } catch {}
 $('model').addEventListener('change', () => { try { localStorage.setItem('pocketModel', $('model').value); } catch {} renderAI(); });

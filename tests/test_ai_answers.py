@@ -90,3 +90,54 @@ def test_resume_only_evidence_is_available():
 def test_model_compose_action_alias_still_requires_valid_evidence():
     a,_=answerer({'action':'compose','kind':'compose','value':'I built a React dashboard.','evidence':['profile.experience.0.highlights.0']})
     assert a.generate(label='Why this role?',kind='textarea',options=[],job_context='')
+
+
+
+def _fill_with_review(tmp_path, reply):
+    """A one-question form filled the way the app fills it: the AI drafts only when the user asks."""
+    from playwright.sync_api import sync_playwright
+    from pocket_agent.forms.engine import fill_form
+    from pocket_agent.forms.memory import Memory
+    a,backend=answerer({'action':'answer','value':'I built a React dashboard for hazard data. This role fits my visualization experience.', 'kind':'compose','evidence':['profile.experience.0.highlights.0']})
+    memory=Memory(tmp_path/'answers.sqlite')
+    html='''<p id=progress>Step 1 of 2</p><h2>Questions</h2><label>Why are you interested in this role?<textarea id=why required></textarea></label>
+    <button type=button id=next>Next</button>'''
+    asked=[]
+    try:
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.route('**/*',lambda route:route.fulfill(body=html,content_type='text/html'))
+                def ask(item):
+                    asked.append(item)
+                    return reply(item)
+                result=fill_form(page,'https://example.test',memory,None,ask,a,review_drafts=True)
+                return result, asked, page.input_value('#why'), backend
+            finally: browser.close()
+    finally: memory.close()
+
+
+def test_asking_the_ai_drafts_an_answer_the_user_can_use(tmp_path):
+    from pocket_agent.forms.engine import UserAnswer
+    result, asked, written, _ = _fill_with_review(tmp_path, lambda item: UserAnswer(item.suggest()))
+    assert len(asked)==1 and written.startswith('I built a React dashboard')
+    assert len(result.ai_answers)==1 and result.outcomes[0].via_model and result.submits==0
+
+
+def test_the_ai_is_not_called_unless_the_user_asks(tmp_path):
+    from pocket_agent.forms.engine import UserAnswer
+    (tmp_path/'own').mkdir(); (tmp_path/'edit').mkdir()
+    result, asked, written, backend = _fill_with_review(tmp_path/'own', lambda _item: UserAnswer('My own words.'))
+    assert asked[0].suggest is not None and not backend.requests  # Offered, never called.
+    assert written=='My own words.' and not result.ai_answers and not result.outcomes[0].via_model
+    # Asked, then edited: the user's words go in, and the run does not count it as the AI's.
+    result, _, written, backend = _fill_with_review(tmp_path/'edit', lambda item: UserAnswer(item.suggest() + ' Edited.'))
+    assert backend.requests and written.endswith('Edited.') and not result.ai_answers
+
+
+def test_no_ai_button_for_questions_the_ai_would_refuse():
+    a,_=answerer({})
+    assert a.can_answer(label='Why are you interested in this role?',kind='textarea',options=[])
+    assert not a.can_answer(label='What is your gender?',kind='select',options=['Female','Male'])
+    assert not a.can_answer(label='Do you require visa sponsorship?',kind='select',options=['Yes','No'])

@@ -337,7 +337,7 @@ def test_desk_fill_asks_inline_syncs_answers_and_records_the_run(monkeypatch, tm
             ask = receive_until(socket, "ask")[-1]
             assert ask.pop("question_id")
             assert ask == {"type": "ask", "key": "referrer_name", "label": "Referrer name", "question": "Who referred you?",
-                           "kind": "text", "options": [], "sensitive": False}
+                           "kind": "text", "options": [], "sensitive": False, "can_draft": False}
 
             socket.send_json({"type": "start", "url": "https://jobs.example.test/other"})
             assert socket.receive_json()["message"].startswith("A fill is already running")
@@ -626,3 +626,47 @@ def test_fill_lines_are_tagged_so_the_app_shows_one_live_line():
     desk._engine_event({"type": "step", "heading": "My Information"})
     desk._engine_event({"type": "activity", "action": "fill", "label": "Email", "source": "resume", "value": "a@b.test"})
     assert [(item.kind, item.text) for item in sent] == [("section", "My Information"), ("filled", "Email (from resume)")]
+
+
+def test_the_app_is_told_in_plain_words_when_the_ai_is_working():
+    sent = []
+    desk = desk_module.Desk(lambda: None)
+    desk.publish = sent.append
+    desk._ai_log("[AI] Request #1: openai / gpt-x — answer generation.")
+    desk._ai_log("[AI] Response #1 received in 1.2s; checking whether it can be used.")
+    desk._ai_log("[AI] Request #2: openai / gpt-x — field matching.")
+    desk._ai_log("[AI] Request #2 failed (timeout); falling back to rules or user input.")
+    shown = [(item.kind, item.text) for item in sent if item.kind != "detail"]
+    assert shown == [("ai", "Asking the AI: drafting an answer…"), ("ai_done", ""),
+                     ("ai", "Asking the AI: matching a field to your profile…"),
+                     ("ai_done", "The AI couldn't help here, so you'll be asked instead.")]
+    assert sum(item.kind == "detail" for item in sent) == 4  # The full log is still there for other clients.
+
+
+def test_ask_ai_drafts_on_the_fill_thread_and_the_question_keeps_waiting():
+    import threading
+    sent = []
+    desk = desk_module.Desk(lambda: None)
+    desk.publish = sent.append
+    question = desk_module.Ask("essay", "Why us?", "Why us?", "textarea", [], False, question_id="q1", can_draft=True)
+    result = {}
+    worker = threading.Thread(target=lambda: result.update(answer=desk._wait(question, lambda: "A drafted answer.")))
+    worker.start()
+    while desk._asking is None:
+        pass
+    desk.handle({"type": "draft", "question_id": "q1"})
+    desk.handle({"type": "answer", "value": "A drafted answer.", "question_id": "q1"})
+    worker.join(5)
+    drafts = [item for item in sent if isinstance(item, desk_module.Draft)]
+    assert drafts == [desk_module.Draft("q1", "A drafted answer.")]
+    assert result["answer"].value == "A drafted answer."
+
+
+def test_ask_ai_is_refused_when_the_question_cannot_be_drafted():
+    sent = []
+    desk = desk_module.Desk(lambda: None)
+    desk.publish = sent.append
+    desk._asking = desk_module.Ask("gender", "Gender", "Gender?", "select", ["Female"], True, question_id="q2")
+    desk.handle({"type": "draft", "question_id": "q2"})
+    assert [item.message for item in sent] == ["No question here can be drafted by the AI."]
+    assert desk._answers.empty()

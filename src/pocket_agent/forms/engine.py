@@ -87,6 +87,8 @@ class Asked:
     options: tuple[str, ...] = ()
     sensitive: bool = False
     section: str = ""
+    # Drafts an answer with the AI when the user asks for one, on the fill's own thread. None: no AI for this question.
+    suggest: Callable[[], str] | None = field(default=None, compare=False, repr=False)
 
 
 AskFn = Callable[[Asked], UserAnswer]
@@ -136,6 +138,8 @@ class FormRun:
     unresolved: list[str] = field(default_factory=list)
     validation_errors: list[str] = field(default_factory=list)
     answerer: object = None  # status.StatusAnswerer for this fill
+    review_drafts: bool = False  # The AI drafts only when the user asks, and never writes on its own.
+    llm: object = None
 
 
 def fill_form(
@@ -151,11 +155,12 @@ def fill_form(
     navigate: bool | None = None,
     preserve_existing: bool = False,
     stop: Callable[[], bool] | None = None,
+    review_drafts: bool = False,
 ) -> FormRun:
     """resume=True fills the page already open (after the user signed in by hand) instead of loading url."""
     if navigate is not None:
         resume = not navigate
-    run = FormRun(url=url)
+    run = FormRun(url=url, review_drafts=review_drafts, llm=llm)
     from pocket_agent.forms.status import StatusAnswerer
 
     run.answerer = StatusAnswerer(
@@ -559,7 +564,7 @@ def _decide_and_write(page, field: ExtractedField, memory: Memory, resume_path, 
             generated = _generate_and_write(page, field, resume_path, llm, run)
             if generated:
                 return generated
-        return _ask_or_saved(page, field, memory, resume_path, ask, forced)
+        return _ask_or_saved(page, field, memory, resume_path, ask, forced, run=run)
     confirmed = _name_confirmation(page, field, memory, snapshot)
     if confirmed:
         written = _write(page, field, confirmed, resume_path)
@@ -606,14 +611,37 @@ def _decide_and_write(page, field: ExtractedField, memory: Memory, resume_path, 
         generated = _generate_and_write(page, field, resume_path, llm, run)
         if generated:
             return generated
-        return _ask_or_saved(page, field, memory, resume_path, ask, key or _label_key(field, page.url))
+        return _ask_or_saved(page, field, memory, resume_path, ask, key or _label_key(field, page.url), run=run)
     # Unknown optional fields may already contain resume-parsed or user-entered
     # values. Leaving them alone is safer than erasing them.
     return _outcome(field, key, "skip", field.value, asked=False, from_memory=False)
 
 
 def _generate_and_write(page, field, resume_path, llm, run):
-    if llm is None or not hasattr(llm, "generate") or field.kind == "file":
+    if run.review_drafts:
+        return None  # The user asks for a draft on the question card instead.
+    answer = _generate(page, field, llm, run)
+    if answer:
+        written = _write(page, field, answer.value, resume_path)
+        if written:
+            run.ai_answers.append({"label": field.label, "value": written, "evidence": answer.evidence})
+            return _outcome(field, None, "fill", written, asked=False, from_memory=False, via_model=True)
+    return None
+
+
+def _can_generate(llm, field) -> bool:
+    if llm is None or not hasattr(llm, "generate") or field.kind in {"file", "password"}:
+        return False
+    if ask_key(field.label, field.section) == "salary_expectation":
+        return getattr(llm, "salary", None) is not None
+    check = getattr(llm, "can_answer", None)
+    options = [option["label"] for option in field.options if option.get("label")]
+    return check is None or bool(check(label=field.label, kind=field.kind, options=options))
+
+
+def _generate(page, field, llm, run):
+    """The AI's answer for this field, or None. Never raises."""
+    if not _can_generate(llm, field):
         return None
     started = time.perf_counter()
     generator = None
@@ -648,11 +676,7 @@ def _generate_and_write(page, field, resume_path, llm, run):
         answer = generator.generate(label=field.label, kind=field.kind,
             options=[option["label"] for option in field.options if option.get("label")],
             job_context=run.ai_context)
-        if answer:
-            written = _write(page, field, answer.value, resume_path)
-            if written:
-                run.ai_answers.append({"label": field.label, "value": written, "evidence": answer.evidence})
-                return _outcome(field, None, "fill", written, asked=False, from_memory=False, via_model=True)
+        return answer or None
     except Exception:
         pass
     finally:
@@ -712,10 +736,10 @@ def _ask_deferred(page, field, memory, resume_path, ask, run: FormRun, snapshot,
         settled = _status_outcome(page, field, memory, resume_path, ask, run, snapshot)
         if settled is not None:
             return settled
-    return _ask_or_saved(page, field, memory, resume_path, ask, waiting.key, fact=waiting.fact)
+    return _ask_or_saved(page, field, memory, resume_path, ask, waiting.key, fact=waiting.fact, run=run)
 
 
-def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None) -> FieldOutcome:
+def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None, run: FormRun | None = None) -> FieldOutcome:
     entry = memory.get(key)
     if entry and entry.source.startswith("profile_exact:"):
         normalize = lambda text: " ".join(text.replace('*', '').split()).strip().casefold()
@@ -741,9 +765,19 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None)
     question = question_for(field.label)
     if field.kind == "checkbox":
         question = "Should I tick \"" + field.label.strip().rstrip("*").strip() + "\"?"
+    drafts = []
+
+    def suggest() -> str:
+        answer = _generate(page, field, run.llm, run)
+        if answer:
+            drafts.append(answer)
+        return answer.value if answer else ""
+
+    can_draft = run is not None and run.review_drafts and fact is None and _can_generate(run.llm, field)
     answer = ask(Asked(
         key, field.label, question, kind=field.kind, options=offered,
         sensitive=sensitive, section=getattr(field, "heading", "") or field.section,
+        suggest=suggest if can_draft else None,
     ))
     if answer.skip:
         return _outcome(field, key, "skip", "", asked=False, from_memory=False)
@@ -773,7 +807,11 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None)
         written = _write_for(page, field, answer.value, resume_path, key)
     if not written and field.value and not is_blank(field.value):
         _clear_field(page, field)
-    return _outcome(field, key, "ask", written, asked=True, from_memory=False)
+    draft = next((item for item in reversed(drafts) if item.value == answer.value), None)
+    approved = bool(draft and written)
+    if approved:
+        run.ai_answers.append({"label": field.label, "value": written, "evidence": draft.evidence})
+    return _outcome(field, key, "ask", written, asked=True, from_memory=False, via_model=approved)
 
 
 def resume_names_user(path: Path, memory: Memory) -> bool:

@@ -73,10 +73,17 @@ class AnsweringDecider:
         completion = self.backend.complete(messages, model=self.model, temperature=0, max_tokens=300)
         return completion.text
 
+    def can_answer(self, *, label: str, kind: str, options: list[str]) -> bool:
+        """Whether generate() would try this question at all: written answers, and skill questions with a Yes."""
+        forced = ask_key(label)
+        if RESTRICTED.search(label) or (forced and forced not in {'essay', 'cover_letter'}):
+            return False
+        return (bool(NARRATIVE.search(label)) and kind in {'text', 'textarea'}) or 'Yes' in options
+
     def generate(self, *, label: str, kind: str, options: list[str], job_context: str) -> Answer | None:
         forced = ask_key(label)
         narrative = bool(NARRATIVE.search(label)) and kind in {'text', 'textarea'}
-        if RESTRICTED.search(label) or (forced and forced not in {'essay', 'cover_letter'}):
+        if not self.can_answer(label=label, kind=kind, options=options):
             return None
         if not narrative:
             # Named skills can be answered directly from explicit profile facts.

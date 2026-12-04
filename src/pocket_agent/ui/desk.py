@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import queue
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -28,12 +29,17 @@ _GATE_HELP = {
 }
 
 
+# What the AI is doing, by the purpose its request names.
+_AI_DOING = (("answer generation", "drafting an answer"), ("field matching", "matching a field to your profile"),
+             ("status questions", "reading a question"), ("salary", "looking up a salary range"))
+
+
 @dataclass(frozen=True)
 class Status:
     """A line about the fill. The app shows notes on its live line and counts sections and filled fields there.
-    Details (AI requests and the like) are for other clients; the app does not show them."""
+    "ai" says the AI is working on something now; "ai_done" says it finished. Details are for other clients."""
     text: str
-    kind: Literal["note", "section", "filled", "detail"] = "note"
+    kind: Literal["note", "section", "filled", "ai", "ai_done", "detail"] = "note"
     type: Literal["status"] = "status"
 
 
@@ -46,7 +52,16 @@ class Ask:
     options: list[str]
     sensitive: bool
     question_id: str = ""
+    can_draft: bool = False  # The card offers "Ask AI for this".
     type: Literal["ask"] = "ask"
+
+
+@dataclass(frozen=True)
+class Draft:
+    """The AI's draft for the question on the card. Empty when it had nothing it could stand behind."""
+    question_id: str
+    value: str
+    type: Literal["draft"] = "draft"
 
 
 @dataclass(frozen=True)
@@ -96,6 +111,12 @@ class Answer(_Message):
     question_id: str = ""
 
 
+class DraftRequest(_Message):
+    """The user clicked "Ask AI for this" on the question card."""
+    type: Literal["draft"]
+    question_id: str = ""
+
+
 class Stop(_Message):
     type: Literal["stop"]
 
@@ -116,7 +137,7 @@ class _EndWatch:
     pass
 
 
-Message = TypeAdapter(Annotated[Start | Continue | Answer | Stop | Unwatch, Field(discriminator="type")])
+Message = TypeAdapter(Annotated[Start | Continue | Answer | DraftRequest | Stop | Unwatch, Field(discriminator="type")])
 
 
 class Phase(Enum):
@@ -138,7 +159,7 @@ class Desk:
         self._asking: Ask | None = None
         self._last_url = ""
         self._commands: queue.Queue[Start | Continue] = queue.Queue()
-        self._answers: queue.Queue[Answer] = queue.Queue()
+        self._answers: queue.Queue[Answer | DraftRequest] = queue.Queue()
         self._subscribers: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
         self._worker: threading.Thread | None = None
         self._cancel = False
@@ -180,6 +201,14 @@ class Desk:
             return
         mismatch = False
         idle_stop = False
+        if isinstance(message, DraftRequest):
+            with self._lock:
+                asking = self._asking
+            if asking is None or not asking.can_draft or (message.question_id and message.question_id != asking.question_id):
+                self.publish(Error("No question here can be drafted by the AI."))
+            else:
+                self._answers.put(message)  # The fill's thread drafts it; the page belongs to that thread.
+            return
         if isinstance(message, Unwatch):
             with self._lock:
                 watching = self._watching
@@ -297,7 +326,7 @@ class Desk:
                     seed_memory(memory, profile, resume_path=str(run.resume))
                     resume_text = parse_resume(run.resume).get("text", "") if command.model != "none" else ""
                     decider = create_decider(command.model, profile, resume_text, home=run.home,
-                                             log=lambda text: self.publish(Status(text, "detail")))
+                                             log=self._ai_log)
                     self.publish(Status("Filling in the browser window. Nothing is submitted."))
                     accounts = self._workday_accounts(url, profile, fresh=isinstance(command, Start))
                     self._quiet_gates = accounts is not None
@@ -305,7 +334,8 @@ class Desk:
                     def fill(first: bool):
                         return fill_form(page, url, memory, run.resume, self._ask, decider,
                                          events=self._engine_event, navigate=navigate and first,
-                                         preserve_existing=not (navigate and first), stop=lambda: self._cancel)
+                                         preserve_existing=not (navigate and first), stop=lambda: self._cancel,
+                                         review_drafts=True)
 
                     try:
                         result = fill(True)
@@ -433,9 +463,9 @@ class Desk:
 
         question = Ask(
             asked.key, asked.label, asked.question, asked.kind, list(asked.options), asked.sensitive,
-            question_id=uuid.uuid4().hex,
+            question_id=uuid.uuid4().hex, can_draft=asked.suggest is not None,
         )
-        answer = self._wait(question)
+        answer = self._wait(question, asked.suggest)
         if answer is None:
             return UserAnswer("", skip=True)
         # Sensitive answers are remembered unless the ask card's "Don't remember this" box is checked.
@@ -443,18 +473,39 @@ class Desk:
             return UserAnswer(answer.value, always_use=answer.always_use, forget=not answer.always_use)
         return UserAnswer(answer.value, always_use=False)
 
-    def _wait(self, question: Ask) -> Answer | None:
-        """Show a question and wait for its answer. None when skipped, cancelled, or left for 30 minutes."""
+    def _wait(self, question: Ask, suggest=None) -> Answer | None:
+        """Show a question and wait for its answer. None when skipped, cancelled, or left for 30 minutes.
+        Asking the AI for a draft is answered here, on the fill's thread, and the question keeps waiting."""
         with self._lock:
             self._phase, self._asking = Phase.ASKING, question
         self.publish(question)
-        try:
-            answer = self._answers.get(timeout=30 * 60)
-        except queue.Empty:
-            return None
+        while True:
+            try:
+                answer = self._answers.get(timeout=30 * 60)
+            except queue.Empty:
+                return None
+            if not isinstance(answer, DraftRequest):
+                break
+            try:
+                value = suggest() if suggest is not None else ""
+            except Exception:  # noqa: BLE001 — a failed draft leaves the question to the user
+                value = ""
+            self.publish(Draft(question.question_id, value))
         if answer.skip or self._cancel:
             return None
         return answer
+
+    def _ai_log(self, text: str) -> None:
+        """Keep the full AI log as details, and tell the app in plain words when the AI starts and stops."""
+        self.publish(Status(text, "detail"))
+        started = re.match(r"\[AI\] Request #\d+: .* — (.+)\.$", text)
+        if started:
+            purpose = started.group(1)
+            doing = next((words for clue, words in _AI_DOING if clue in purpose), "working")
+            self.publish(Status(f"Asking the AI: {doing}…", "ai"))
+        elif re.match(r"\[AI\] (Response|Request) #\d+ (received|failed)", text):
+            failed = " failed" in text
+            self.publish(Status("The AI couldn't help here, so you'll be asked instead." if failed else "", "ai_done"))
 
     def _engine_event(self, event: dict) -> None:
         if event.get("type") == "step" and event.get("heading"):
