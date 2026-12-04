@@ -7,7 +7,7 @@ It fills from your profile and saved answers first. If you turn on AI, you can a
 ## Final submission
 
 - **Branch:** `main`
-- **Commit:** [`79d8b57`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/79d8b570fa3004480865b052125fd68a160a706a). Commits after it only update this README.
+- **Commit:** [`da63ad4`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/da63ad47a251e57327ed7cba601eeabc2b445000). Commits after it only update this README.
 - **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: https://youtu.be/gArMA6p0zVo
 
 ## Quick start (about 25 minutes)
@@ -52,7 +52,7 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 
 1. Click **Continue with Google** and choose your account. If macOS asks whether Python may use the Keychain, click **Always Allow**.
 2. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
-3. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. A fill can't start until the profile is complete. Made-up values are fine.
+3. Under **Just the missing details**, fill in the fields the resume didn't cover (each says Required or Optional; add a street address and postal code for Workday), then click **Save missing details**. A fill can't start until the profile is complete. Made-up values are fine.
 
 ### 5. Scenario 1: a Greenhouse application (about 5 minutes)
 
