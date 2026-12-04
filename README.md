@@ -4,19 +4,95 @@ Fill job applications in Chromium using your profile and resume, ask for missing
 
 The filler uses rules and saved answers first. GPT or Claude can draft written responses and research salary expectations when needed. Job search, fit scoring, and an application tracker are also available.
 
-## Install
+## Final submission
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/). From the project directory:
+- **Branch:** `main`
+- **Commit:** [`d3cd684`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/d3cd684305ede87e5dbf2c474e3684efeaaad157). The commit after it only updates this README.
+
+## Quick start (about 15 minutes)
+
+These steps run the Pocket Agent app. It fills a job application in a browser window on your computer and asks you anything it can't answer. If it gets stuck, it continues on its own after you fix the problem. It never clicks Submit.
+
+### What you need
+
+- **macOS.** The app keeps your sign-in in the macOS Keychain.
+- **Python 3.11 or newer** and **[uv](https://docs.astral.sh/uv/getting-started/installation/)**. To install uv, run `curl -LsSf https://astral.sh/uv/install.sh | sh`, then open a new terminal.
+- **A Google account** to sign in.
+- **Port 8000 free.** Google sign-in only returns to `http://127.0.0.1:8000`.
+
+### 1. Install (about 3 minutes)
 
 ```bash
+git clone https://github.com/ucla-cs188-fall26/automating-job-applications.git
+cd automating-job-applications
 uv sync --extra dev --extra accounts
 uv run playwright install chromium
-uv run pocket-agent init --no-pull
 ```
 
-Run `uv sync --extra dev --extra accounts`. The `accounts` extra installs macOS Keychain support. The local app and `pocket-agent login` need it to keep a sign-in on this computer. Without it, opening the app shows: Account login requires macOS Keychain. Install pocket-agent[accounts].
+### 2. Add the project settings
 
-`--no-pull` skips the older local-model download. You do not need Ollama or a GGUF file for the current filler. Run initialization once; it writes configuration.
+These are the project's public Supabase address and publishable key. They are safe to share. Run this in the `automating-job-applications` folder:
+
+```bash
+printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' \
+  'https://itwafyswshzdcrsyieay.supabase.co' \
+  'sb_publishable_i6yqFlAAmP1_P9DujDK8Mw_AjhiWpVw' > .env
+```
+
+### 3. Start the app
+
+```bash
+uv run pocket-agent ui
+```
+
+A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
+
+### 4. Sign in and set up a profile (about 5 minutes)
+
+1. Click **Continue with Google** and choose your account. If macOS asks whether Python may use the Keychain, click **Always Allow**.
+2. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
+3. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. A fill can't start until the profile is complete. Made-up values are fine.
+
+### 5. Fill an application (about 5 minutes)
+
+1. Under **Apply**, paste this application link, leave **AI drafting** set to **Off**, and click **Fill**:
+
+   ```text
+   https://boards.greenhouse.io/figma/jobs/6178851004
+   ```
+
+   Any Greenhouse, Lever, Ashby, or Workday application link works the same way.
+2. A Chromium window opens and fills the form. The app shows one live line, for example "Filling Contact Information · 5 filled".
+3. When a question card appears, answer it or click **Skip**.
+4. The fill stops at the review step. Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
+
+### See auto-resume
+
+1. Start a fill, and click **Skip** on a required question.
+2. The fill gets stuck, and the app says it is watching the browser.
+3. Answer that question yourself in the Chromium window.
+4. About 6 seconds after you stop typing, the app shows "Picked up: …" and filling continues without a click. **Continue on this page** and **Stop watching** are still there if you want them.
+
+### If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `Account login requires macOS Keychain` | Run `uv sync --extra dev --extra accounts` again. The `accounts` part is required. |
+| `Set SUPABASE_URL and SUPABASE_ANON_KEY` | Create `.env` (step 2) in the folder you start the app from. |
+| `address already in use` | Something else is using port 8000. Stop it, then start the app again. |
+| Google says the app isn't verified, or access is blocked | Email the team to add your Google account, or use the terminal filler below. |
+| The fill says the profile is incomplete | Finish **Just the missing details** and click **Save missing details**. |
+
+### Without signing in: the terminal filler
+
+This runs the same filler with a fictional local profile and asks its questions in the terminal. It doesn't need `.env` or Google:
+
+```bash
+uv run pocket-agent init --no-pull --yes
+uv run pocket-agent fill 'https://boards.greenhouse.io/figma/jobs/6178851004' --model none --interactive
+```
+
+Type an answer at each question, or type `/skip`. If it gets stuck, fix the page in the browser and press Enter. Auto-resume is only in the app.
 
 ## Set up your profile and resume
 
@@ -100,7 +176,7 @@ The app opens at `http://127.0.0.1:8000`. Continue with Google once, upload your
 4. After an answer, filling continues. Login, CAPTCHA, email verification, and unsupported controls may need manual browser work.
 5. Review every value and submit manually.
 
-In the app, a fill that stops for you (a sign-in page, a required question you skipped, or a step that will not advance) is watched rather than abandoned. The log says "Watching the browser." Fix the page in the Chromium window and filling picks up by itself: right away when you click Next yourself or finish a sign-in, and 6 seconds after you stop typing when you fix errors on the same step. Picking up is the same as clicking **Continue on this page**, which you can still click to go at once. **Stop watching** turns it off. Watching also ends when you start another fill, close the window, or after 30 minutes. Nothing is ever submitted for you.
+In the app, a fill that stops for you (a sign-in page, a required question you skipped, or a step that will not advance) is watched rather than abandoned. The app says it is watching the browser. Fix the page in the Chromium window and filling picks up by itself: right away when you click Next yourself or finish a sign-in, and 6 seconds after you stop typing when you fix errors on the same step. Picking up is the same as clicking **Continue on this page**, which you can still click to go at once. **Stop watching** turns it off. Watching also ends when you start another fill, close the window, or after 30 minutes. Nothing is ever submitted for you.
 
 In CLI interactive mode, a choice question lists the form's options by number; type a number (several, separated by commas, for "select all that apply"). Type `/skip` at a field question to leave it blank. At a recovery prompt, fix the page and press Enter to continue, or type `q` to stop.
 
