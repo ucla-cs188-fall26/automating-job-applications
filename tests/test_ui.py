@@ -177,7 +177,9 @@ def test_safe_diagnostic_reaches_browser(client, monkeypatch):
     response = client.post("/api/auth/google/exchange", json={"code": "one-time-code", "verifier": "v" * 43})
     assert response.status_code == 502
     assert "Authentication logs" in response.json()["detail"] and "secret" not in response.text
-    assert client.get("/favicon.ico").status_code == 204
+    for path in ("/favicon.ico", "/logo.png"):
+        logo = client.get(path)
+        assert logo.status_code == 200 and logo.headers["content-type"] == "image/png" and logo.content.startswith(b"\x89PNG")
 
 
 def test_restore_session_shows_a_keychain_error_and_stays_quiet_when_signed_out():

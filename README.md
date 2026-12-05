@@ -1,8 +1,15 @@
+<p align="center"><img src="assets/Pocket-agent-good-luck-logo.png" alt="Pocket Agent logo" width="96"></p>
+
 # Pocket Agent
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
 It fills from your profile and saved answers first. If you turn on AI, you can ask GPT or Claude to draft a written answer, and nothing is filled until you approve it.
+
+## System name and logo
+
+- **Name:** Pocket Agent
+- **Logo (depth assignment):** [`assets/Pocket-agent-good-luck-logo.png`](assets/Pocket-agent-good-luck-logo.png), shown at the top of this README.
 
 ## Final submission
 

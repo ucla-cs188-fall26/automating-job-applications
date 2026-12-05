@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.datastructures import Headers
 
@@ -165,8 +165,9 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
         return JSONResponse({"detail": detail}, status_code=code)
 
     @app.get("/favicon.ico", include_in_schema=False)
-    def favicon():
-        return Response(status_code=204)
+    @app.get("/logo.png", include_in_schema=False)
+    def logo():
+        return FileResponse(STATIC / "logo.png", media_type="image/png")
 
     @app.get("/")
     def home():
