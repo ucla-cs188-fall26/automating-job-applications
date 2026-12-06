@@ -20,6 +20,7 @@ from pocket_agent.account.profile import missing_profile_fields, validate_accoun
 from pocket_agent.config import load_config
 from pocket_agent.harness.backend import OllamaBackend
 from pocket_agent.profile import deep_merge
+from pocket_agent.account.resume_rules import extract_rules, resume_layout_text
 from pocket_agent.resume import parse_resume, resume_contact_profile
 
 FACT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["facts"], "properties": {
@@ -41,12 +42,10 @@ def _env_int(name: str, default: int, low: int, high: int) -> int:
         return default
 
 
-# Structuring holds a server worker for the whole model call. Bound how many uploads can do
-# that at once; extra uploads get contact-only import immediately instead of queueing.
+# A local model call holds a server worker. Bound how many uploads can wait on one at once;
+# extra uploads are read by the rules alone instead of queueing.
 _PARSE_SLOTS = threading.BoundedSemaphore(_env_int("POCKET_AGENT_PARSE_SLOTS", 2, 1, 16))
 PARSE_TIMEOUT = _env_int("POCKET_AGENT_PARSE_TIMEOUT", 60, 5, 300)
-BUSY_WARNING = ("The resume parser is busy. Contact details were imported; upload again in a minute "
-                "to fill education, work history, and skills.")
 
 
 def _normal(text: str) -> str:
@@ -101,7 +100,7 @@ def _explicit_eligibility(field: str, value: str):
     return None
 
 
-def extract_resume(content: bytes, *, backend=None, model: str | None = None) -> dict:
+def extract_resume(content: bytes, *, backend=None, model: str | None = None, provider: str = "none") -> dict:
     """Return partial facts and clear warnings; never manufacture missing values."""
     with TemporaryDirectory(prefix="pocket-resume-import-") as directory:
         path = Path(directory) / "resume.pdf"
@@ -114,6 +113,11 @@ def extract_resume(content: bytes, *, backend=None, model: str | None = None) ->
         if not text.strip():
             raise ValueError("No readable text found. Upload a text-based PDF rather than a scanned image.")
         try:
+            ruled, ruled_paths = extract_rules(path)
+            layout = resume_layout_text(path)
+        except Exception:  # noqa: BLE001 — the model and contact reader still run
+            ruled, ruled_paths, layout = {}, [], text
+        try:
             contacts = resume_contact_profile({}, path)
         except ValueError as exc:
             if "multiple email" in str(exc):
@@ -122,6 +126,11 @@ def extract_resume(content: bytes, *, backend=None, model: str | None = None) ->
                 raise ValueError("Could not read this resume. Upload an unencrypted PDF containing selectable text.") from None
         except Exception:
             raise ValueError("Could not read this resume. Upload an unencrypted PDF containing selectable text.") from None
+    cloud_name = ""
+    if backend is None and provider != "none":
+        backend, model, cloud_name = _cloud(provider)
+    if cloud_name:
+        text = _without_contacts(layout)  # Only the sections go to the provider; contact details stay here.
     config = load_config()
     backend = backend or OllamaBackend(config.get("base_url") or "http://127.0.0.1:11434", timeout=PARSE_TIMEOUT)
     model = model or config.get("model") or "qwen3.5:4b"
@@ -144,14 +153,27 @@ Never extract demographics, citizenship country, salary, consent, or preferences
 Omit missing/uncertain fields. Respond only JSON, not commentary."""
     warnings = []
     profile, paths = {}, []
-    if not _PARSE_SLOTS.acquire(blocking=False):
-        warnings.append(BUSY_WARNING)
-    else:
+    # The rules always read the resume. A local model, when one is running, adds what they missed.
+    modeled = False
+    if _PARSE_SLOTS.acquire(blocking=False):
         try:
             _structure(backend, model, prompt, text, profile, paths, warnings)
+            modeled = True
+        except Exception as exc:  # noqa: BLE001 — the rules already read the resume
+            profile.clear()
+            paths.clear()
+            if cloud_name:
+                detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                warnings.append(f"{cloud_name} couldn't read this resume ({detail}). The built-in reader filled in what it "
+                                "could; check your API key and model ID under Choose your AI, then upload again.")
         finally:
             _PARSE_SLOTS.release()
-    profile = deep_merge(_compact(profile), contacts)
+    profile = _combine(_normalize_dates(ruled), _compact(profile))
+    paths = list(dict.fromkeys(paths + [path for path in ruled_paths if _get(profile, path) is not _MISSING]))
+    profile = deep_merge(profile, contacts)
+    for section, words in (("education", "your school and degree"), ("experience", "your work history"), ("skills", "your skills")):
+        if not profile.get(section):
+            warnings.append(f"We couldn't find {words} in this resume. Add them below.")
     # Multiple emails always remain unresolved, even if a model picked just one.
     if len(set(parsed.get("emails", []))) > 1:
         profile.pop("email", None)
@@ -160,7 +182,81 @@ Omit missing/uncertain fields. Respond only JSON, not commentary."""
         warnings.append("Only the first 40,000 characters were structured. Review the extracted details for completeness.")
     validate_account_profile(profile, complete=False)
     return {"profile": profile, "warnings": warnings, "extracted_fields": paths,
-            "parser": "pypdf + Ollama" if not warnings else "partial"}
+            "parser": f"rules + {cloud_name or 'local model'}" if modeled else "rules"}
+
+
+_PROVIDER_NAMES = {"gemini": "Gemini", "gpt": "OpenAI", "claude": "Claude"}
+
+
+def _cloud(provider: str):
+    """The provider the user chose in the app, when its key and model are saved. Otherwise no cloud model."""
+    from pocket_agent import ai_settings
+    from pocket_agent.forms.cloud import CloudBackend
+
+    if not ai_settings.ready(provider):
+        return None, None, ""
+    try:
+        backend = CloudBackend(provider, log=lambda _message: None, max_calls=1)
+    except ValueError:
+        return None, None, ""
+    return _CloudFacts(backend), ai_settings.model(provider), _PROVIDER_NAMES[provider]
+
+
+class _CloudFacts:
+    """Asks a hosted model for the same evidence-quoted facts the local model returns."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def complete(self, messages, *, model, temperature=0, max_tokens=7000, format=None):
+        from types import SimpleNamespace
+
+        reply = self.backend.complete(messages, model=model, temperature=temperature, max_tokens=max_tokens, requested=True)
+        text = re.sub(r"<think>.*?</think>", "", reply.text or "", flags=re.S).strip()
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
+        return SimpleNamespace(text=text)
+
+
+def _without_contacts(text: str) -> str:
+    """The resume minus its header block, email addresses, phone numbers, and links."""
+    from pocket_agent.account.resume_rules import _sections
+
+    lines = text.splitlines()
+    header, _ = _sections(lines)
+    if header and len(header) < len(lines):
+        drop = set(id(line) for line in header)
+        lines = [line for line in lines if id(line) not in drop]
+    body = "\n".join(lines)
+    body = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", " ", body)
+    body = re.sub(r"(?<![\w])\+?\d[\d\s().-]{8,}\d(?!\w)", " ", body)
+    body = re.sub(r"(?:https?://)?(?:www\.)?(?:linkedin|github)\.com/\S*|https?://\S+", " ", body)
+    return body
+
+
+def _normalize_dates(profile: dict) -> dict:
+    for section in ("education", "experience"):
+        for item in profile.get(section) or []:
+            for key in ("start", "end", "graduation"):
+                if item.get(key):
+                    item[key] = _date(item[key])
+    return profile
+
+
+def _combine(ruled: dict, modeled: dict) -> dict:
+    """The model's facts win where it found them; the rules fill everything else.
+    Education and work history are taken as whole lists, so one job's title never pairs with another's employer."""
+    combined = deepcopy(ruled)
+    for key, value in modeled.items():
+        if key in {"education", "experience"} and isinstance(value, list):
+            if len(value) >= len(combined.get(key) or []):
+                combined[key] = value
+        elif key == "skills" and isinstance(value, list):
+            combined[key] = list(dict.fromkeys((combined.get(key) or []) + value))
+        elif isinstance(value, dict) and isinstance(combined.get(key), dict):
+            combined[key] = {**combined[key], **value}
+        else:
+            combined[key] = value
+    return combined
 
 
 _MISSING = object()
@@ -217,6 +313,7 @@ def prepare_onboarding(existing: dict, extracted: dict, resume_object: str) -> d
 
 
 def _structure(backend, model, prompt, text, profile, paths, warnings) -> None:
+    """Add a model's facts. Raises when there is no model to ask; the rules already read the resume."""
     try:
         reply = backend.complete([{"role": "system", "content": prompt}, {"role": "user", "content": text[:40000]}],
                                  model=model, temperature=0, max_tokens=7000, format=FACT_SCHEMA)
@@ -250,7 +347,7 @@ def _structure(backend, model, prompt, text, profile, paths, warnings) -> None:
                 value = _date(value)
             _set(profile, field.split("."), value)
             paths.append(field)
-        if len(paths) < len(raw["facts"]):
-            warnings.append("Some resume details could not be matched confidently. Review the extracted details and fill or correct the remaining gaps.")
     except Exception:
-        warnings.append("Full resume extraction was unavailable. Contact details were imported where possible; other fields may still be in your resume. Retry when the local parser is available.")
+        profile.clear()
+        paths.clear()
+        raise

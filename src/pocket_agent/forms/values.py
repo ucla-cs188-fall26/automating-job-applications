@@ -26,10 +26,22 @@ _STATES = {
 }
 _COUNTRIES = {
     "us": "United States", "usa": "United States", "united states": "United States",
+    "united states of america": "United States", "u.s.": "United States", "u.s.a.": "United States",
     "ca": "Canada", "canada": "Canada",
     "uk": "United Kingdom", "gb": "United Kingdom", "united kingdom": "United Kingdom",
+    "united kingdom of great britain and northern ireland": "United Kingdom",
     "mx": "Mexico", "mexico": "Mexico",
 }
+# Country codes people type for a phone country, beyond the common ones above.
+for _code, _name in {"in": "India", "cn": "China", "jp": "Japan", "kr": "Korea", "de": "Germany", "fr": "France",
+                     "au": "Australia", "br": "Brazil", "sg": "Singapore", "mm": "Myanmar", "vn": "Vietnam", "ph": "Philippines",
+                     "tw": "Taiwan", "hk": "Hong Kong", "ie": "Ireland", "nl": "Netherlands", "es": "Spain", "it": "Italy",
+                     "il": "Israel", "nz": "New Zealand", "th": "Thailand", "my": "Malaysia", "id": "Indonesia", "pk": "Pakistan",
+                     "bd": "Bangladesh", "ng": "Nigeria", "za": "South Africa", "ae": "United Arab Emirates"}.items():
+    _COUNTRIES.setdefault(_code, _name)
+    _COUNTRIES.setdefault(_name.casefold(), _name)
+_COUNTRIES.setdefault("korea, republic of", "Korea")
+_COUNTRIES.setdefault("south korea", "Korea")
 _DEGREES = {
     "bs": "bachelor", "b.s.": "bachelor", "b.s": "bachelor", "bachelor": "bachelor",
     "bachelor's": "bachelor", "bachelors": "bachelor", "ba": "bachelor", "b.a.": "bachelor",

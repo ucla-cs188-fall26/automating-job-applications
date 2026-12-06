@@ -24,6 +24,7 @@ def test_cli_resumes_same_page_after_user_fixes_error(home, monkeypatch):
     calls=[]
     def fill(actual,*_,**kwargs):
         assert actual is page
+        assert kwargs.pop('profile')['name']=='Jordan Hale'  # The search before asking gets the whole profile.
         calls.append(kwargs)
         if len(calls)==1:
             return FormRun(url='https://example.test',status='blocked',error='City rejected')

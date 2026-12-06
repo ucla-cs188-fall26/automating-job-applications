@@ -38,7 +38,7 @@ def make_client(monkeypatch, tmp_path, *, signed_in=True, profile=None):
     monkeypatch.setenv("SUPABASE_URL", "https://project.test")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "public-test")
     state, ring = install(monkeypatch.setattr, signed_in=signed_in, profile=profile)
-    monkeypatch.setattr(ui, "extract_resume", lambda _: {"profile": {"name": "Resume Person", "skills": ["Python"]},
+    monkeypatch.setattr(ui, "extract_resume", lambda _, **__: {"profile": {"name": "Resume Person", "skills": ["Python"]},
         "warnings": [], "extracted_fields": ["name", "skills.0"], "parser": "pypdf + Ollama"})
     client = TestClient(ui.create_app(port=8000, launch=lambda _: FakeContext()), base_url=BASE, headers=SAME)
     client.state, client.ring = state, ring
@@ -418,7 +418,8 @@ def test_ai_keys_are_saved_to_keychain_and_never_returned(client, monkeypatch, t
     # Saving without a key keeps the stored one.
     assert client.put("/api/ai/gpt", json={"model": "provider-model-2"}).json()["gpt"]["key_saved"] is True
     assert client.put("/api/ai/gpt", json={"api_key": "short", "model": "m"}).status_code == 422
-    assert client.put("/api/ai/gemini", json={"model": "m"}).status_code == 422
+    assert client.put("/api/ai/mistral", json={"model": "m"}).status_code == 422
+    assert client.put("/api/ai/gemini", json={"api_key": "AIza-test-0123456789", "model": "gemini-model"}).json()["gemini"]["key_saved"]
     assert client.put("/api/ai/gpt", json={"api_key": "sk-evil-0123456789", "model": "m"},
                       headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.delete("/api/ai/gpt").json()["gpt"]["key_saved"] is False

@@ -17,8 +17,8 @@ class CloudBackend:
     accepts_requested = True  # complete(requested=True): a request the user clicked for, outside the fill's budget.
 
     def __init__(self, provider: str, log=None, *, max_calls=3, cache=None):
-        if provider not in {'gpt', 'claude'}:
-            raise ValueError('Choose gpt, claude, or none.')
+        if provider not in {'gpt', 'claude', 'gemini'}:
+            raise ValueError('Choose gemini, gpt, claude, or none.')
         self.log = log or (lambda message: print(message, flush=True))
         if max_calls < 0:
             raise ValueError('AI request limit must be zero or greater.')
@@ -105,6 +105,16 @@ class CloudBackend:
                     headers={'Authorization': f'Bearer {self.key}'},
                     json={'model': model, 'input': messages, 'max_output_tokens': max_tokens,
                           'store': False, **({'tools': [{'type': 'web_search'}]} if web_search else {})})
+            elif self.provider == 'gemini':
+                system = '\n'.join(m['content'] for m in messages if m['role'] == 'system')
+                body = {'contents': [{'role': 'model' if m['role'] == 'assistant' else 'user', 'parts': [{'text': m['content']}]}
+                                     for m in messages if m['role'] != 'system'],
+                        # Gemini's thinking models spend output tokens on thinking first, so leave room for the answer.
+                        'generationConfig': {'maxOutputTokens': max_tokens + 4096, 'temperature': temperature},
+                        **({'systemInstruction': {'parts': [{'text': system}]}} if system else {}),
+                        **({'tools': [{'google_search': {}}]} if web_search else {})}
+                response = client.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                    headers={'x-goog-api-key': self.key}, json=body)
             else:
                 response = client.post('https://api.anthropic.com/v1/messages',
                     headers={'x-api-key': self.key, 'anthropic-version': '2023-06-01'},
@@ -116,6 +126,13 @@ class CloudBackend:
             if response.is_error:
                 raise RuntimeError(f'{self.provider} request failed (HTTP {response.status_code}).')
             data = response.json()
+        if self.provider == 'gemini':
+            candidate = (data.get('candidates') or [{}])[0]
+            text = ''.join(part.get('text', '') for part in (candidate.get('content') or {}).get('parts', [])
+                           if not part.get('thought'))
+            sources = [chunk['web']['uri'] for chunk in (candidate.get('groundingMetadata') or {}).get('groundingChunks', [])
+                       if isinstance(chunk.get('web'), dict) and chunk['web'].get('uri')]
+            return SimpleNamespace(text=text, sources=list(dict.fromkeys(sources)))
         if self.provider == 'gpt':
             text = ''.join(part.get('text', '') for item in data.get('output', [])
                            if item.get('type') == 'message' for part in item.get('content', [])

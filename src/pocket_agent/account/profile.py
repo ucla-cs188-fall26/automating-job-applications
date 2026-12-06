@@ -12,7 +12,7 @@ _SCHEMA = {
     "type": "object",
     "required": ["name", "education", "skills", "preferences", "citizenship"],
     "properties": {
-        "name": {"type": "string", "minLength": 1}, "email": _TEXT, "phone": _TEXT,
+        "name": {"type": "string", "minLength": 1}, "email": _TEXT, "phone": _TEXT, "phone_country": _TEXT,
         "resume_object": _TEXT,
         "onboarding": {"type": "object", "properties": {
             "missing_fields": _TEXTS, "extracted_fields": _TEXTS, "warnings": _TEXTS}},
@@ -60,9 +60,14 @@ def validate_account_profile(data: dict, *, complete: bool = True) -> dict:
 def missing_profile_fields(data: dict) -> list[str]:
     """Required facts/decisions, without converting unknown eligibility into No."""
     missing = []
-    for field in ("name", "email", "skills"):
-        if not data.get(field):
+    for field in ("name", "email", "phone", "phone_country", "skills"):
+        if not str(data.get(field) or "").strip() if field != "skills" else not data.get(field):
             missing.append(field)
+    # Workday and most employer forms require a full mailing address.
+    location = data.get("location") or {}
+    for field in ("address_line_1", "city", "postal_code", "country"):
+        if not str(location.get(field) or "").strip():
+            missing.append(f"location.{field}")
     for index, education in enumerate(data.get("education") or [{}]):
         for field in ("school", "degree"):
             if not education.get(field):

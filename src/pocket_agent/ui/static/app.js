@@ -183,7 +183,7 @@ function onboardingState() {
   $('editExtracted').textContent = showExtracted ? 'Show only missing details' : 'Edit extracted details';
 }
 // Every field says the same way whether it is required, and whether its value came from the resume.
-const RESUME_PATHS = {name:'name', email:'email', phone:'phone', city:'location.city', region:'location.region', country:'location.country',
+const RESUME_PATHS = {name:'name', email:'email', phone:'phone', phone_country:'phone_country', city:'location.city', region:'location.region', country:'location.country',
   address_line_1:'location.address_line_1', postal_code:'location.postal_code', school:'education.0.school', degree:'education.0.degree',
   graduation:'education.0.graduation', skills:'skills'};
 function markField(label, control, fromResume) {
@@ -221,7 +221,7 @@ function repeatDetails() {
 }
 function fillProfile() {
   const location = profile.location || {}, education = (profile.education || [])[0] || {};
-  for (const name of ['name','email','phone']) setField(name, profile[name]);
+  for (const name of ['name','email','phone','phone_country']) setField(name, profile[name]);
   for (const name of ['address_line_1','city','region','postal_code','country']) setField(name, location[name]);
   for (const name of ['school','degree','graduation']) setField(name, education[name]);
   const citizenship = profile.citizenship || {};
@@ -244,7 +244,7 @@ function buildProfile() {
   try { data = JSON.parse($('advanced').value); } catch { throw new Error('The advanced profile must contain valid JSON.'); }
   if (!data || Array.isArray(data) || typeof data !== 'object') throw new Error('The advanced profile must be a JSON object.');
   const field = name => $('profileForm').elements.namedItem(name).value.trim();
-  for (const name of ['name','email','phone']) data[name] = field(name);
+  for (const name of ['name','email','phone','phone_country']) data[name] = field(name);
   data.location = {...data.location, address_line_1:field('address_line_1'), city:field('city'), region:field('region'), postal_code:field('postal_code'), country:field('country')};
   const education = Array.isArray(data.education) ? data.education : [];
   data.education = [{...education[0],school:field('school'),degree:field('degree'),graduation:field('graduation')},...education.slice(1)];
@@ -295,8 +295,11 @@ $('resumeFile').addEventListener('change', async () => {
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error('Choose a PDF resume, 10 MB or smaller.');
     const form = new FormData(); form.append('file',file); form.append('expected_revision',String(revision));
+    const provider = aiReady($('model').value) ? $('model').value : 'none';
+    form.append('provider', provider);
     busy(true);
-    $('parseState').textContent = 'Reading your resume and filling in your details. This takes a few seconds.';
+    $('parseState').textContent = (provider === 'none' ? 'Reading your resume' : 'Reading your resume with ' + AI_NAMES[provider][0])
+      + ' and filling in your details. This takes a few seconds.';
     try {
       const uploaded = await api('/api/account/resume', {method:'POST', body:form});
       profile = uploaded.profile.data; revision = uploaded.profile.revision; showExtracted = false;
@@ -638,7 +641,7 @@ $('applyForm').addEventListener('submit', event => {
   try {
     const url = new URL($('jobUrl').value.trim());
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Enter an HTTPS application URL without embedded credentials.');
-    if ($('model').value !== 'none' && aiStatus && !aiReady($('model').value)) throw new Error('Finish the AI drafting settings, or turn AI drafting off.');
+    if ($('model').value !== 'none' && aiStatus && !aiReady($('model').value)) throw new Error('Finish setting up your AI in step 01, or choose Off.');
     startFill({type:'start', url:url.href});
   } catch (error) { notice(error.message, true); }
 });
@@ -652,10 +655,35 @@ $('stopWatching').addEventListener('click', () => {
 $('askSend').addEventListener('click', () => sendAnswer(false));
 $('askAI').addEventListener('click', askForDraft);
 $('askSkip').addEventListener('click', () => sendAnswer(true));
-try { const saved = localStorage.getItem('pocketModel'); if (['none','gpt','claude'].includes(saved)) $('model').value = saved; } catch {}
+try { const saved = localStorage.getItem('pocketModel'); if (['none','gemini','gpt','claude'].includes(saved)) $('model').value = saved; } catch {}
 $('model').addEventListener('change', () => { try { localStorage.setItem('pocketModel', $('model').value); } catch {} renderAI(); });
 let aiStatus = null;
-const AI_NAMES = {gpt:['OpenAI','OPENAI_API_KEY'], claude:['Anthropic','ANTHROPIC_API_KEY']};
+const AI_NAMES = {gemini:['Gemini','GEMINI_API_KEY'], gpt:['OpenAI','OPENAI_API_KEY'], claude:['Claude','ANTHROPIC_API_KEY']};
+// Where to get a key, and an example model ID. The user can type any model their account offers.
+const AI_HELP = {gemini:['aistudio.google.com/apikey','gemini-2.5-flash'], gpt:['platform.openai.com/api-keys','gpt-5-mini'], claude:['console.anthropic.com/settings/keys','claude-haiku-5-5']};
+// Three popular, low-cost models per provider, cheapest-to-run first among good choices. Any other ID can be typed.
+const AI_MODELS = {
+  gemini:[['gemini-2.5-flash','Gemini 2.5 Flash (recommended, free tier)'],['gemini-2.5-flash-lite','Gemini 2.5 Flash-Lite (cheapest)'],['gemini-flash-latest','Gemini Flash, latest']],
+  gpt:[['gpt-5-mini','GPT-5 mini (recommended)'],['gpt-5-nano','GPT-5 nano (cheapest)'],['gpt-4.1-mini','GPT-4.1 mini']],
+  claude:[['claude-haiku-5-5','Claude Haiku 5.5 (recommended, cheapest)'],['claude-sonnet-5-5','Claude Sonnet 5.5'],['claude-haiku-4-5','Claude Haiku 4.5']]};
+const OTHER_MODEL = '__other';
+// The model list for this provider, with the saved model chosen. A saved ID that isn't listed shows as typed.
+function renderModelPick(provider, saved) {
+  const pick = $('aiModelPick'); if (!pick || !pick.replaceChildren) return;
+  const option = (value, label) => { const item = document.createElement('option'); item.value = value; item.textContent = label; return item; };
+  const listed = AI_MODELS[provider] || [];
+  pick.replaceChildren(...listed.map(([id, label]) => option(id, label)), option(OTHER_MODEL, 'Type a model ID'));
+  const known = listed.some(([id]) => id === saved);
+  pick.value = !saved ? listed[0][0] : known ? saved : OTHER_MODEL;
+  $('aiModel').value = pick.value === OTHER_MODEL ? saved : pick.value;
+  $('aiModelOther').hidden = pick.value !== OTHER_MODEL;
+}
+$('aiModelPick').addEventListener('change', () => {
+  const other = $('aiModelPick').value === OTHER_MODEL;
+  $('aiModel').value = other ? '' : $('aiModelPick').value;
+  $('aiModelOther').hidden = !other;
+  if (other) $('aiModel').focus();
+});
 function aiReady(provider) {
   const state = aiStatus && aiStatus[provider];
   return Boolean(state && (state.key_saved || state.key_from_env) && state.model);
@@ -663,14 +691,20 @@ function aiReady(provider) {
 function renderAI() {
   const provider = $('model').value, state = aiStatus && aiStatus[provider];
   $('aiSetup').hidden = provider === 'none' || !state;
+  $('aiSummary').textContent = !AI_NAMES[provider] ? 'AI: off. Choose one in step 01 to use Ask AI for this.'
+    : 'AI: ' + AI_NAMES[provider][0] + (aiReady(provider) ? '' : ' (finish setting it up in step 01)') + '.';
   if ($('aiSetup').hidden) return;
   const [name, variable] = AI_NAMES[provider];
   $('aiKey').value = '';
   $('aiKey').placeholder = state.key_saved ? 'Saved. Paste a new key to replace it.' : 'Paste your ' + name + ' API key';
   $('aiModel').value = state.model; $('aiModel').disabled = state.model_from_env;
+  $('aiModel').placeholder = 'For example ' + AI_HELP[provider][1];
+  renderModelPick(provider, state.model);
+  if ($('aiModelPick')) $('aiModelPick').disabled = state.model_from_env;
   $('aiForget').hidden = !state.key_saved;
   $('aiStatus').textContent = state.key_from_env ? 'Using ' + variable + ' from the environment that started Pocket Agent.'
-    : aiReady(provider) ? name + ' is ready.' : 'Add your ' + name + ' API key and a model ID to turn on AI drafting.';
+    : aiReady(provider) ? name + ' is ready. Uploads and Ask AI for this use it.'
+    : 'Get a key at ' + AI_HELP[provider][0] + ', paste it here, pick a model, and click Save AI settings.';
 }
 async function loadAI() {
   try { aiStatus = await api('/api/ai'); } catch (error) { aiStatus = null; notice(error.message, true); }
@@ -680,7 +714,7 @@ $('aiSave').addEventListener('click', async () => {
   const provider = $('model').value, key = $('aiKey').value.trim(), model = $('aiModel').value.trim();
   $('aiSave').disabled = true;
   try {
-    if (!model) throw new Error('Enter the model ID to use, from your provider account.');
+    if (!model) throw new Error('Pick a model, or type a model ID from your provider account.');
     aiStatus = await api('/api/ai/' + provider, {method:'PUT', body:JSON.stringify(key ? {api_key:key, model} : {model})});
     renderAI(); notice('AI settings saved.');
   } catch (error) { notice(error.message, true); }

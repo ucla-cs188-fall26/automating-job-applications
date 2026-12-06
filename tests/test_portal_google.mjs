@@ -306,11 +306,11 @@ test('AI drafting asks for a key and model, saves them, and never echoes the key
   assert.equal(env.get('aiSetup').hidden,true);
   env.get('model').value='gpt'; env.get('model').handlers.change();
   assert.equal(env.get('aiSetup').hidden,false);
-  assert.match(env.get('aiStatus').textContent,/Add your OpenAI API key/);
+  assert.match(env.get('aiStatus').textContent,/Get a key at platform.openai.com/);
   env.get('jobUrl').value='https://jobs.example.test/apply';
   env.get('applyForm').handlers.submit({preventDefault(){}});
   assert.deepEqual(FakeSocket.last.sent,[]);
-  assert.match(env.get('notice').textContent,/AI drafting settings/);
+  assert.match(env.get('notice').textContent,/Finish setting up your AI/);
 
   env.get('aiKey').value='sk-test-0123456789'; env.get('aiModel').value='provider-model';
   env.requests.length=0;

@@ -10,7 +10,7 @@ import yaml
 
 from pocket_agent.config import config_path
 
-PROVIDERS = {"gpt": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}
+PROVIDERS = {"gemini": "GEMINI_API_KEY", "gpt": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}
 _SERVICE = "pocket-agent:ai"
 
 
@@ -29,6 +29,11 @@ def _stored_key(provider: str) -> str:
 
 def api_key(provider: str) -> str:
     return os.environ.get(PROVIDERS[provider], "") or _stored_key(provider)
+
+
+def ready(provider: str) -> bool:
+    """A key and a model ID are both set, so requests to this provider can go out."""
+    return provider in PROVIDERS and bool(api_key(provider)) and bool(model(provider))
 
 
 def model(provider: str) -> str:
@@ -67,3 +72,4 @@ def _config() -> dict:
 def _models() -> dict:
     models = (_config().get("ai") or {}).get("models")
     return models if isinstance(models, dict) else {}
+

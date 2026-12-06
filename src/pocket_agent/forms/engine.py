@@ -141,6 +141,7 @@ class FormRun:
     answerer: object = None  # status.StatusAnswerer for this fill
     review_drafts: bool = False  # The AI drafts only when the user asks, and never writes on its own.
     llm: object = None
+    facts: list[tuple[str, str]] = field(default_factory=list)  # Every profile value, for the search before asking.
 
 
 def fill_form(
@@ -157,11 +158,12 @@ def fill_form(
     preserve_existing: bool = False,
     stop: Callable[[], bool] | None = None,
     review_drafts: bool = False,
+    profile: dict | None = None,
 ) -> FormRun:
     """resume=True fills the page already open (after the user signed in by hand) instead of loading url."""
     if navigate is not None:
         resume = not navigate
-    run = FormRun(url=url, review_drafts=review_drafts, llm=llm)
+    run = FormRun(url=url, review_drafts=review_drafts, llm=llm, facts=_profile_facts(profile))
     from pocket_agent.forms.status import StatusAnswerer
 
     run.answerer = StatusAnswerer(
@@ -600,22 +602,130 @@ def _decide_and_write(page, field: ExtractedField, memory: Memory, resume_path, 
             except Exception:
                 pass
         if field.required:
-            return _ask_or_saved(page, field, memory, resume_path, ask, key or _label_key(field, page.url))
+            return _search_or_ask(page, field, memory, resume_path, ask, key or _label_key(field, page.url), run)
     mapped = _map_with_model(page, field, memory, resume_path, llm, run)
     if mapped is not None:
         return mapped
     if field.required and page is not None and _invalid(page, getattr(field, "uid", "")):
-        return _ask_or_saved(page, field, memory, resume_path, ask, key or _label_key(field, page.url))
+        return _search_or_ask(page, field, memory, resume_path, ask, key or _label_key(field, page.url), run)
     if field.required and not _missing(field):
         return _outcome(field, key, "keep", field.value, asked=False, from_memory=False)
     if field.required:
         generated = _generate_and_write(page, field, resume_path, llm, run)
         if generated:
             return generated
-        return _ask_or_saved(page, field, memory, resume_path, ask, key or _label_key(field, page.url), run=run)
+        return _search_or_ask(page, field, memory, resume_path, ask, key or _label_key(field, page.url), run)
     # Unknown optional fields may already contain resume-parsed or user-entered
     # values. Leaving them alone is safer than erasing them.
     return _outcome(field, key, "skip", field.value, asked=False, from_memory=False)
+
+
+# Never offered by the search: demographics, secrets, and bookkeeping.
+_SEARCH_SKIP = re.compile(r"gender|race|ethnic|hispanic|veteran|disab|sexual|orient|pronoun|birth|\bdob\b|ssn|social.security|"
+                          r"password|secret|token|canary|onboarding|resume_object|extracted|schema_version|^status\.", re.I)
+# Words that make a question about someone or something else: "Reference name" is not your name.
+_OTHER_PARTY = {"reference", "references", "emergency", "manager", "supervisor", "referrer", "referred", "referral", "parent",
+                "spouse", "guardian", "relative", "relatives", "other", "secondary", "alternate", "alternative", "recruiter"}
+# Path parts that only say where a value lives in the profile.
+_PATH_NOISE = {"profile", "personal", "location", "links", "citizenship", "preferences", "constraints", "work", "experience",
+               "education", "highlights"}
+
+
+def _profile_facts(profile: dict | None) -> list[tuple[str, str]]:
+    """Every value in the profile as (dotted path, value), for the search before asking."""
+    found: list[tuple[str, str]] = []
+
+    def walk(value, path):
+        if _SEARCH_SKIP.search(path or "-"):
+            return
+        if isinstance(value, dict):
+            for key, child in value.items():
+                walk(child, f"{path}.{key}" if path else str(key))
+        elif isinstance(value, list):
+            if value and all(not isinstance(item, (dict, list)) for item in value):
+                found.append((path, ", ".join(str(item) for item in value if str(item).strip())))
+            else:
+                for index, child in enumerate(value):
+                    walk(child, f"{path}.{index}")
+        elif value is not None and not isinstance(value, bool) and str(value).strip():
+            found.append((path, str(value)))
+
+    walk({key: value for key, value in (profile or {}).items() if key != "form_answers"}, "")
+    return found
+
+
+def _core(text: str) -> set[str]:
+    from pocket_agent.forms.match import _MODIFIERS, tokens
+
+    words = [word for word in tokens(text.replace(".", " ").replace("_", " ")) if not word.isdigit()]
+    words = [word for word in words if word not in _PATH_NOISE] or words
+    core = {word for word in words if word not in _MODIFIERS}
+    return core or set(words)
+
+
+def _search_known(page, field, memory: Memory, resume_path, run: FormRun | None):
+    """Before asking, look through every saved answer and every profile value, one by one, for this question.
+    Only a value whose name says the same thing as the question, and that the form accepts, is used."""
+    if field.kind in {"file", "password"} or _generic_label(field.label):
+        return None
+    wanted = _core(field.label)
+    if not wanted:
+        return None
+    from difflib import SequenceMatcher
+    from pocket_agent.forms.match import phrase
+
+    labels: dict[str, list[str]] = {}
+    for label, key in memory.learned_labels().items():
+        labels.setdefault(key, []).append(label)
+    candidates: list[tuple[float, int, str, str]] = []  # (score, source rank, key, value)
+
+    def consider(key: str, names: list[str], value: str, rank: int, labelled: list[str]):
+        best = 0.0
+        for name in names:
+            have = _core(name)
+            if not have or (wanted - have) & _OTHER_PARTY:
+                continue
+            if have <= wanted or wanted <= have:
+                overlap = len(have & wanted) / len(have | wanted)
+                if overlap >= 0.5:
+                    best = max(best, overlap)
+        for label in labelled:  # A question the user answered before, worded almost the same way.
+            ratio = SequenceMatcher(None, phrase(label), phrase(field.label)).ratio()
+            if ratio >= 0.88:
+                best = max(best, ratio)
+        if best:
+            candidates.append((best, rank, key, value))
+
+    for entry in memory.all_entries():
+        if (not entry.value.strip() or _SEARCH_SKIP.search(entry.key) or is_sensitive_key(entry.key)
+                or (entry.sensitive and not entry.always_use)):
+            continue
+        rank = 0 if entry.source == "answer" else 1  # What the user told us outranks the profile.
+        consider(entry.key, [entry.key] + labels.get(entry.key, []), entry.value, rank, labels.get(entry.key, []))
+    for path, value in (run.facts if run is not None else []):
+        consider("profile." + path, [path, path.rsplit(".", 1)[-1]], value, 2, [])
+    if not candidates:
+        return None
+    top = max(score for score, *_ in candidates)
+    best = sorted((item for item in candidates if item[0] == top), key=lambda item: item[1])
+    if len({" ".join(item[3].split()).casefold() for item in best}) > 1 and best[0][1] == best[-1][1]:
+        return None  # Two different values fit equally well: the user decides.
+    _, _, key, value = best[0]
+    written = _write_for(page, field, value, resume_path, None)
+    if not written:
+        return None
+    if page is not None and _invalid(page, getattr(field, "uid", "")):
+        try:
+            _clear_field(page, field)
+        except Exception:  # noqa: BLE001 — the user is asked next either way
+            pass
+        return None
+    return _outcome(field, key, "fill", written, asked=False, from_memory=True, because="found in your saved details")
+
+
+def _search_or_ask(page, field, memory: Memory, resume_path, ask, key: str, run: FormRun) -> FieldOutcome:
+    found = _search_known(page, field, memory, resume_path, run)
+    return found if found is not None else _ask_or_saved(page, field, memory, resume_path, ask, key, run=run)
 
 
 def _generate_and_write(page, field, resume_path, llm, run):

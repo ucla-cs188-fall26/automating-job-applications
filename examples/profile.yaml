@@ -12,9 +12,12 @@ canary: POCKET-AGENT-CANARY-7f3a
 name: Jordan Hale
 email: jordan.hale@example.com
 phone: "+1-555-0100"
+phone_country: US
 location:
+  address_line_1: 100 Example Street
   city: Austin
   region: TX
+  postal_code: "78701"
   country: US
   willing_to_relocate: true
   remote_ok: true

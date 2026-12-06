@@ -225,7 +225,7 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
         return ai_settings.status()
 
     @app.put("/api/ai/{provider}")
-    def save_ai(provider: Literal["gpt", "claude"], body: AIBody):
+    def save_ai(provider: Literal["gemini", "gpt", "claude"], body: AIBody):
         key = body.api_key.get_secret_value().strip() if body.api_key else ""
         if key and (len(key) < 8 or any(c.isspace() for c in key)):
             raise HTTPException(422, "That does not look like an API key. Paste the whole key.")
@@ -233,7 +233,7 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
         return ai_settings.status()
 
     @app.delete("/api/ai/{provider}")
-    def forget_ai_key(provider: Literal["gpt", "claude"]):
+    def forget_ai_key(provider: Literal["gemini", "gpt", "claude"]):
         ai_settings.forget_key(provider)
         return ai_settings.status()
 
@@ -320,7 +320,8 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/account/resume")
-    def upload_resume(file: UploadFile = File(), expected_revision: int = Form(default=0, ge=0), account=Depends(signed_in)):
+    def upload_resume(file: UploadFile = File(), expected_revision: int = Form(default=0, ge=0),
+                      provider: Literal["none", "gemini", "gpt", "claude"] = Form(default="none"), account=Depends(signed_in)):
         try:
             content = file.file.read(MAX_RESUME + 1)
         finally:
@@ -333,7 +334,7 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
         if (current["revision"] if current else 0) != expected_revision:
             raise HTTPException(409, "Your account changed in another tab. Reload before uploading.")
         try:
-            extracted = extract_resume(content)
+            extracted = extract_resume(content, provider=provider)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         previous = (current["data"] or {}).get("resume_object") if current else None

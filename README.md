@@ -4,7 +4,7 @@
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
-It fills from your profile and saved answers first. If you turn on AI, you can ask GPT or Claude to draft a written answer, and nothing is filled until you approve it.
+It fills from your profile and saved answers first. If you choose an AI (Gemini, OpenAI GPT, or Claude), it reads your resume when you upload it and drafts answers when you ask, and nothing is filled until you approve it.
 
 ## System name and logo
 
@@ -58,14 +58,15 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 ### 4. Sign in and set up a profile (about 5 minutes)
 
 1. Click **Continue with Google** and choose your account. If macOS asks whether Python may use the Keychain, click **Always Allow**.
-2. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
-3. Under **Just the missing details**, fill in the fields the resume didn't cover (each says Required or Optional; add a street address and postal code for Workday), then click **Save missing details**. A fill can't start until the profile is complete. Made-up values are fine.
+2. **Optional, recommended:** under **Choose your AI**, pick **Gemini** (it has a free tier), paste a key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), pick a model (Gemini 2.5 Flash is the default), and click **Save AI settings**. You can also use OpenAI or Claude with your own key. With **Off**, a built-in reader still pulls out your details.
+3. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
+4. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. Each field says Required or Optional. Phone, phone country, and street address are always required. A fill can't start until the profile is complete. Made-up values are fine.
 
 ### 5. Scenario 1: a Greenhouse application (about 5 minutes)
 
 A single-page application with no account to create.
 
-1. Under **Apply**, paste this link, leave **AI drafting** set to **Off**, and click **Fill**:
+1. Under **Apply**, paste this link and click **Fill**:
 
    ```text
    https://boards.greenhouse.io/figma/jobs/6178851004
@@ -75,7 +76,7 @@ A single-page application with no account to create.
 3. When a question card appears, answer it, or click **Skip**.
 4. The fill stops before Submit, and the app shows a summary such as "9 filled · 3 answered by you". Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
 
-**Optional: Ask AI for this.** Set **AI drafting** to Claude or GPT, and save your own API key and model ID in the panel that opens. Question cards, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
+**Optional: Ask AI for this.** If you chose an AI under **Choose your AI**, question cards, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
 
 ### 6. Scenario 2: a Workday application with account creation (about 10 minutes)
 
@@ -113,13 +114,16 @@ To see auto-resume on any form, click **Skip** on a required question, then answ
 
 **When it gets stuck** (a sign-in page, a required question you skipped, an email to verify, or a step that won't advance), the app says it is watching the browser. Fix the page in the Chromium window and filling picks up by itself: right away when you click Next or finish signing in, or about 6 seconds after you stop typing. **Continue on this page** picks up at once, and **Stop watching** turns watching off. Watching also ends when you start another fill, close the window, or after 30 minutes.
 
-## AI drafting (optional)
+## Choosing an AI (optional)
 
-AI is off by default, and everything above works without it. To turn it on:
+AI is off by default, and everything works without it. The first card in the app, **Choose your AI**, sets one provider for everything:
 
-1. Next to **Fill**, set **AI drafting** to **Claude** or **GPT**.
-2. In the panel that opens, enter your own API key and a model ID from your account, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
+1. Pick **Gemini** (free tier, key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), **OpenAI GPT** ([platform.openai.com/api-keys](https://platform.openai.com/api-keys)), or **Claude** ([console.anthropic.com](https://console.anthropic.com/settings/keys)).
+2. Paste your key, pick one of the three suggested models or choose **Type a model ID**, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
 
+**Resume upload.** A built-in reader always pulls out your name, contact details, education, work history, and skills. With an AI chosen, the upload also sends the resume's sections to it, without the header, email addresses, phone numbers, or links, and every detail it returns must appear word for word in your resume. If the AI request fails, the upload still finishes and says why.
+
+**Ask AI for this.**
 Every question card then shows **Ask AI for this** (except file uploads and passwords). Clicking it sends the question, its choices, the job page, your resume, and your profile to the AI, and the draft appears in the card's answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose. Your email, phone, address, and demographic answers are never sent. If the AI can't answer, the card says why, for example a rejected API key.
 
 | Situation | What happens |
@@ -146,7 +150,7 @@ Many Workday sites need an account before the form. To let Pocket Agent handle i
 - **Your account** (Supabase) holds your profile, your resume in a private storage bucket that only your account can read, your saved answers, and your fill history.
 - **Your Mac's Keychain** holds your sign-in, your AI key, and your Workday passwords.
 - **During a fill**, your profile and resume are copied into a private temporary folder, which is deleted when the fill ends.
-- **What leaves your computer:** the form's own site receives what is filled and uploaded. With AI on, your AI provider receives the question, the job description, and the relevant parts of your resume, never your email, phone, or demographic answers.
+- **What leaves your computer:** the form's own site receives what is filled and uploaded. With an AI chosen, your AI provider receives your resume's sections when you upload it, and the question, the job description, and your profile when you click **Ask AI for this**. It never receives your email, phone, address, or demographic answers.
 
 See [Pocket Agent accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
 

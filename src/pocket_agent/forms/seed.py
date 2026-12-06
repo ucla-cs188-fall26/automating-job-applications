@@ -79,6 +79,7 @@ def seed_memory(memory: Memory, profile: dict[str, Any], *, resume_path: str = "
     _put(memory, "full_name", str(profile.get("name") or ""))
     _put(memory, "email", str(profile.get("email") or ""))
     _put(memory, "phone", str(profile.get("phone") or ""))
+    _put(memory, "phone_country_code", str(profile.get("phone_country") or ""))
     location = profile.get("location") or {}
     personal = profile.get("personal") or {}
     for source_key, target_key in {

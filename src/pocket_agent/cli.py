@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fill = sub.add_parser("fill", help="Fill an application form in the browser and stop before submit")
     fill.add_argument("url")
-    fill.add_argument("--model", default="gpt", choices=["none", "gpt", "claude"], help="Hosted AI provider (API key and POCKET_AGENT_AI_MODEL required)")
+    fill.add_argument("--model", default="gpt", choices=["none", "gemini", "gpt", "claude"], help="Hosted AI provider (API key and POCKET_AGENT_AI_MODEL required)")
     fill.add_argument("--resume", type=Path)
     fill.add_argument("--account", action="store_true", help="Use a signed-in Supabase account snapshot instead of local files")
     fill.add_argument("--workday-accounts", action="store_true", help="Create/sign in to Workday accounts using macOS Keychain")
@@ -647,7 +647,7 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
         browser = playwright.chromium.launch(headless=getattr(args, "headless", False))
         page = browser.new_page()
         resume_file = resume if resume.exists() else None
-        runs = [fill_form(page, args.url, memory, resume_file, ask, decider)]
+        runs = [fill_form(page, args.url, memory, resume_file, ask, decider, profile=profile)]
         # The opt-in adapter handles only recognized Workday account controls.
         while (runs[-1].gate or runs[-1].error or runs[-1].status != "review") and not runs[-1].submits and len(runs) <= 20:
             account_message = False
@@ -663,7 +663,7 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
                         print(step.message)
                         account_message = True
                     if step.progressed:
-                        runs.append(fill_form(page, args.url, memory, resume_file, ask, decider, resume=True))
+                        runs.append(fill_form(page, args.url, memory, resume_file, ask, decider, resume=True, profile=profile))
                         continue
             if not account_message:
                 print(runs[-1].error or _GATE_HELP.get(runs[-1].gate, "Application has not reached Review. Check the current page."))
@@ -675,7 +675,7 @@ def _fill(args: argparse.Namespace, home: Path, account=None) -> int:
                     break
             except EOFError:
                 break
-            runs.append(fill_form(page, args.url, memory, resume_file, ask, decider, resume=True, preserve_existing=True))
+            runs.append(fill_form(page, args.url, memory, resume_file, ask, decider, resume=True, preserve_existing=True, profile=profile))
         run = runs[-1]
         run.outcomes = [outcome for item in runs for outcome in item.outcomes]
         run.submits = max(item.submits for item in runs)
