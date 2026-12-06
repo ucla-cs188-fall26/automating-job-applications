@@ -14,6 +14,8 @@ from pocket_agent.forms.llm import LLMChoice
 
 
 class CloudBackend:
+    accepts_requested = True  # complete(requested=True): a request the user clicked for, outside the fill's budget.
+
     def __init__(self, provider: str, log=None, *, max_calls=3, cache=None):
         if provider not in {'gpt', 'claude'}:
             raise ValueError('Choose gpt, claude, or none.')
@@ -41,12 +43,13 @@ class CloudBackend:
         return (f"[AI] Requests attempted: {self.attempted}; responses received: {self.responses}; "
                 f"completed: {self.completed}; failed: {self.failed}; cached: {self.cache_hits}; skipped: {self.skipped}.")
 
-    def complete(self, messages, *, model, temperature=0, max_tokens=450, web_search=False):
+    def complete(self, messages, *, model, temperature=0, max_tokens=450, web_search=False, requested=False):
         fingerprint = hashlib.sha256(json.dumps({"version": 1, "provider": self.provider,
             "model": model, "messages": messages, "temperature": temperature,
             "max_tokens": max_tokens, "web_search": web_search}, sort_keys=True).encode()).hexdigest()
-        cached = self._cached.get(fingerprint)
-        if cached is None and self.cache is not None:
+        # "Ask AI again" means a fresh draft, so a requested draft never reuses a cached one.
+        cached = None if requested else self._cached.get(fingerprint)
+        if cached is None and self.cache is not None and not requested:
             cached = self.cache.get(fingerprint)
         if cached is not None:
             self.cache_hits += 1
@@ -54,7 +57,10 @@ class CloudBackend:
             return SimpleNamespace(**cached)
         system = messages[0].get('content', '') if messages else ''
         status_call = system.startswith('You classify job-application questions')
-        if status_call:
+        if requested:
+            self.attempted += 1
+            number = self.attempted
+        elif status_call:
             if self.status_attempted >= self.status_max:
                 self.skipped += 1
                 self.log('[AI] Skipped: status-question budget reached; using rules or user input.')
@@ -69,7 +75,7 @@ class CloudBackend:
                 raise RuntimeError('AI request skipped by cost controls.')
             self.attempted += 1
             number = self.attempted
-        purpose = ("salary market research" if web_search else "field matching" if system.startswith('Match this application')
+        purpose = ("answer generation you asked for" if requested else "salary market research" if web_search else "field matching" if system.startswith('Match this application')
                    else "reading what this page's status questions ask (no personal data sent)" if system.startswith('You classify job-application questions')
                    else "answer generation")
         self.log(f"[AI] Request #{number}: {self.provider} / {model} — {purpose}.")
@@ -78,7 +84,8 @@ class CloudBackend:
             result = self._request(messages, model=model, temperature=temperature, max_tokens=max_tokens, web_search=web_search)
         except Exception as exc:
             self.failed += 1
-            self.disabled = True
+            # A failed click doesn't stop later clicks; a failed automatic request stops the rest of this fill's.
+            self.disabled = self.disabled or not requested
             # Only controlled error descriptions; HTTP exceptions may include sensitive data.
             detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
             self.log(f"[AI] Request #{number} failed ({detail}); falling back to rules or user input.")

@@ -75,7 +75,7 @@ A single-page application with no account to create.
 3. When a question card appears, answer it, or click **Skip**.
 4. The fill stops before Submit, and the app shows a summary such as "9 filled · 3 answered by you". Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
 
-**Optional: Ask AI for this.** Set **AI drafting** to Claude or GPT, and save your own API key and model ID in the panel that opens. Cards for written questions, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
+**Optional: Ask AI for this.** Set **AI drafting** to Claude or GPT, and save your own API key and model ID in the panel that opens. Question cards, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
 
 ### 6. Scenario 2: a Workday application with account creation (about 10 minutes)
 
@@ -120,17 +120,17 @@ AI is off by default, and everything above works without it. To turn it on:
 1. Next to **Fill**, set **AI drafting** to **Claude** or **GPT**.
 2. In the panel that opens, enter your own API key and a model ID from your account, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
 
-Question cards that the AI can help with then show **Ask AI for this**: written questions such as "Why do you want to join us?", skill questions with a Yes option, and salary. The draft appears in the card's answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose. Questions about identity, demographics, work authorization, and passwords never get an AI draft.
+Every question card then shows **Ask AI for this** (except file uploads and passwords). Clicking it sends the question, its choices, the job page, your resume, and your profile to the AI, and the draft appears in the card's answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose. Your email, phone, address, and demographic answers are never sent. If the AI can't answer, the card says why, for example a rejected API key.
 
 | Situation | What happens |
 | --- | --- |
 | A fact from your profile or a saved answer | Filled directly, with no AI |
 | A missing personal fact or preference | You are asked; the AI never guesses it |
-| A written question | You can click **Ask AI for this** for a draft from your resume |
+| Any question you're asked | You can click **Ask AI for this** for a draft from your profile and resume |
 | A salary question with no saved target | **Ask AI for this** looks up a range for the role and location, with sources |
 | An oddly worded field, or a status question like "Are you authorized to work in the US?" | The AI may match it to a fact you already gave |
 
-Each Fill or Continue makes at most 3 AI requests (set `POCKET_AGENT_AI_MAX_CALLS` before starting the app to change it). After an API error, no more requests are made in that fill. Requests are billed to your own key.
+Each Fill or Continue makes at most 3 automatic AI requests (set `POCKET_AGENT_AI_MAX_CALLS` before starting the app to change it). After an API error, no more automatic requests are made in that fill. **Ask AI for this** is outside that limit: every click makes one request. Requests are billed to your own key.
 
 ## Workday accounts
 

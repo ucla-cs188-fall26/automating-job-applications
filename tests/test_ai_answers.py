@@ -11,7 +11,7 @@ class Backend:
     def __init__(self, output): self.output=output; self.requests=[]
     def complete(self, messages, **kwargs):
         self.requests.append(messages)
-        return SimpleNamespace(text=json.dumps(self.output))
+        return SimpleNamespace(text=self.output if isinstance(self.output, str) else json.dumps(self.output))
 
 
 def answerer(data):
@@ -98,7 +98,7 @@ def _fill_with_review(tmp_path, reply):
     from playwright.sync_api import sync_playwright
     from pocket_agent.forms.engine import fill_form
     from pocket_agent.forms.memory import Memory
-    a,backend=answerer({'action':'answer','value':'I built a React dashboard for hazard data. This role fits my visualization experience.', 'kind':'compose','evidence':['profile.experience.0.highlights.0']})
+    a,backend=answerer('I built a React dashboard for hazard data. This role fits my visualization experience.')
     memory=Memory(tmp_path/'answers.sqlite')
     html='''<p id=progress>Step 1 of 2</p><h2>Questions</h2><label>Why are you interested in this role?<textarea id=why required></textarea></label>
     <button type=button id=next>Next</button>'''
@@ -136,8 +136,46 @@ def test_the_ai_is_not_called_unless_the_user_asks(tmp_path):
     assert backend.requests and written.endswith('Edited.') and not result.ai_answers
 
 
-def test_no_ai_button_for_questions_the_ai_would_refuse():
-    a,_=answerer({})
-    assert a.can_answer(label='Why are you interested in this role?',kind='textarea',options=[])
-    assert not a.can_answer(label='What is your gender?',kind='select',options=['Female','Male'])
-    assert not a.can_answer(label='Do you require visa sponsorship?',kind='select',options=['Yes','No'])
+def test_a_requested_draft_answers_any_question_from_the_profile():
+    profile={**PROFILE,'personal':{'full_name':'Jordan Hale','email':'jordan@example.test','phone':'555-0100','password':'must-never-be-sent'},
+             'education':[{'school':'UCLA','degree':'B.S. Computer Science'}],'form_answers':{'gender':'Female','notice_period':'Two weeks'}}
+    backend=Backend('I graduated from UCLA with a B.S. in Computer Science.')
+    a=AnsweringDecider(profile,'Fictional resume',backend=backend)
+    # Questions the automatic fill would never send, such as education and availability, are drafted when asked.
+    assert a.draft(label='Tell us about your education',kind='text',options=[],job_context='').startswith('I graduated')
+    sent=str(backend.requests)
+    assert 'UCLA' in sent and 'Two weeks' in sent and 'Jordan Hale' in sent
+    for private in ('jordan@example.test','555-0100','must-never-be-sent','Female'):
+        assert private not in sent
+
+
+def test_a_requested_draft_is_one_of_the_forms_choices():
+    from pocket_agent.forms.answers import DraftFailed
+    a,_=answerer('yes.')
+    assert a.draft(label='Are you willing to relocate?',kind='select',options=['Yes','No'],job_context='')=='Yes'
+    a,_=answerer('Python\nGo')
+    assert a.draft(label='Languages you use',kind='checkbox_group',options=['Go','Python','Rust'],job_context='')=='Python\nGo'
+    a,_=answerer('Maybe later')
+    with pytest.raises(DraftFailed):
+        a.draft(label='Are you willing to relocate?',kind='select',options=['Yes','No'],job_context='')
+
+
+def test_a_requested_draft_says_why_it_failed():
+    from pocket_agent.forms.answers import DraftFailed
+    class Failing:
+        def complete(self, messages, **kwargs): raise RuntimeError('claude request failed (HTTP 401).')
+    a=AnsweringDecider(PROFILE,'Fictional resume',backend=Failing())
+    with pytest.raises(DraftFailed, match='HTTP 401'):
+        a.draft(label='Why this role?',kind='textarea',options=[],job_context='')
+
+
+def test_a_requested_draft_ignores_the_fills_request_budget(monkeypatch):
+    from pocket_agent.forms import cloud
+    monkeypatch.setattr('pocket_agent.ai_settings.api_key', lambda provider: 'test-key')
+    backend=cloud.CloudBackend('claude', log=lambda _m: None, max_calls=0)
+    monkeypatch.setattr(backend, '_request', lambda messages, **kw: SimpleNamespace(text='A draft.', sources=[]))
+    with pytest.raises(RuntimeError):
+        backend.complete([{'role':'system','content':'x'}], model='m')  # The automatic budget is spent.
+    assert backend.complete([{'role':'system','content':'x'}], model='m', requested=True).text=='A draft.'
+    backend.disabled=True  # An earlier automatic failure doesn't block a click either.
+    assert backend.complete([{'role':'system','content':'x'}], model='m', requested=True).text=='A draft.'

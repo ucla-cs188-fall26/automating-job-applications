@@ -556,12 +556,12 @@ function showDraft(event) {
   askAI.disabled = false; askAI.textContent = 'Ask AI again';
   note.hidden = false;
   if (!event.value) {
-    note.textContent = "The AI couldn't draft this from your resume. Type your own answer, or skip.";
+    note.textContent = event.error || "The AI couldn't draft this. Type your own answer, or skip.";
     return;
   }
   prefill(desk.control, event.value);
   desk.asking.draft = event.value;
-  note.textContent = 'Drafted by AI from your resume. Use it as is, edit it first, or skip.';
+  note.textContent = 'Drafted by AI from your profile and resume. Use it as is, edit it first, or skip.';
   $('askSend').textContent = 'Use this answer';
 }
 function sendAnswer(skip) {

@@ -12,6 +12,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 from pocket_agent.forms import meaning
+from pocket_agent.forms.answers import Answer as Drafted
 from pocket_agent.forms.guard import classify_button, progress_is_last
 from pocket_agent.forms.match import indexed_key, match_label, phrase, section_of, suggestions
 from pocket_agent.forms.memory import Memory
@@ -650,28 +651,7 @@ def _generate(page, field, llm, run):
         generator = getattr(llm, "salary", None) if ask_key(field.label, field.section) == "salary_expectation" else llm
         if generator is None:
             return None
-        if run.ai_context is None:
-            # Job context is an allowlist of experience, projects, and skills. Contact details,
-            # demographic answers, and rendered select values stay on the page.
-            text = page.locator("body").evaluate(r"""body => {
-                const clone = body.cloneNode(true);
-                clone.querySelectorAll('script, style, input, textarea, select, option, [role=combobox], [role=listbox], [class*=single-value], [class*=multi-value]').forEach(el => el.remove());
-                const drop = /equal employment|self-identif|demographic|voluntary|eeo|contact information|my information|^contact$/i;
-                clone.querySelectorAll('h1,h2,h3,h4').forEach(el => {
-                  if (!drop.test(el.innerText || '')) return;
-                  let sib = el.nextElementSibling;
-                  el.remove();
-                  while (sib && !/^H[1-4]$/.test(sib.tagName)) {
-                    const next = sib.nextElementSibling;
-                    sib.remove();
-                    sib = next;
-                  }
-                });
-                return (clone.textContent || '').replace(/\s+/g, ' ').trim();
-            }""")
-            text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", " ", text)
-            text = re.sub(r"\+?\d[\d\s().-]{7,}\d", " ", text)
-            run.ai_context = page.url + "\n" + re.sub(r"\s+", " ", text).strip()[:7800]
+        _job_context(page, run)
         before = _attempted(generator)
         answer = generator.generate(label=field.label, kind=field.kind,
             options=[option["label"] for option in field.options if option.get("label")],
@@ -684,6 +664,54 @@ def _generate(page, field, llm, run):
             run.model_calls += 1
         run.model_seconds += time.perf_counter() - started
     return None
+
+
+def _job_context(page, run) -> str:
+    """The page's text for the AI, read once per fill, without contact details or demographic sections."""
+    if run.ai_context is None:
+        # Job context is an allowlist of experience, projects, and skills. Contact details,
+        # demographic answers, and rendered select values stay on the page.
+        text = page.locator("body").evaluate(r"""body => {
+            const clone = body.cloneNode(true);
+            clone.querySelectorAll('script, style, input, textarea, select, option, [role=combobox], [role=listbox], [class*=single-value], [class*=multi-value]').forEach(el => el.remove());
+            const drop = /equal employment|self-identif|demographic|voluntary|eeo|contact information|my information|^contact$/i;
+            clone.querySelectorAll('h1,h2,h3,h4').forEach(el => {
+              if (!drop.test(el.innerText || '')) return;
+              let sib = el.nextElementSibling;
+              el.remove();
+              while (sib && !/^H[1-4]$/.test(sib.tagName)) {
+                const next = sib.nextElementSibling;
+                sib.remove();
+                sib = next;
+              }
+            });
+            return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        }""")
+        text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", " ", text)
+        text = re.sub(r"\+?\d[\d\s().-]{7,}\d", " ", text)
+        run.ai_context = page.url + "\n" + re.sub(r"\s+", " ", text).strip()[:7800]
+    return run.ai_context
+
+
+def _draft(page, field, run, options: list[str]) -> str:
+    """The AI's draft for a question the user clicked "Ask AI for this" on. Raises DraftFailed with a reason to show."""
+    llm = run.llm
+    if ask_key(field.label, field.section) == "salary_expectation" and getattr(llm, "salary", None) is not None:
+        researched = _generate(page, field, llm, run)  # A sourced market range, when the AI can find one.
+        if researched:
+            return researched.value
+    started = time.perf_counter()
+    before = _attempted(llm)
+    try:
+        try:
+            context = _job_context(page, run)
+        except Exception:  # noqa: BLE001 — a page that can't be read still gets a draft from the profile
+            context = page.url if page is not None else ""
+        return llm.draft(label=field.label, kind=field.kind, options=options, job_context=context)
+    finally:
+        if _attempted(llm) > before:
+            run.model_calls += 1
+        run.model_seconds += time.perf_counter() - started
 
 
 def _attempted(generator) -> int:
@@ -768,12 +796,12 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None,
     drafts = []
 
     def suggest() -> str:
-        answer = _generate(page, field, run.llm, run)
-        if answer:
-            drafts.append(answer)
-        return answer.value if answer else ""
+        value = _draft(page, field, run, list(offered))
+        drafts.append(Drafted(value, [], "compose"))
+        return value
 
-    can_draft = run is not None and run.review_drafts and fact is None and _can_generate(run.llm, field)
+    can_draft = (run is not None and run.review_drafts and field.kind not in {"file", "password"}
+                 and hasattr(run.llm, "draft"))
     answer = ask(Asked(
         key, field.label, question, kind=field.kind, options=offered,
         sensitive=sensitive, section=getattr(field, "heading", "") or field.section,

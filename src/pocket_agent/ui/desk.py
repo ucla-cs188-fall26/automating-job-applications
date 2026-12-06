@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from pocket_agent.account.client import AccountClient
 from pocket_agent.account.runner import AccountFill, account_fill
+from pocket_agent.forms.answers import DraftFailed
 from pocket_agent.forms.engine import Asked, UserAnswer, fill_form
 
 Model = Literal["none", "gpt", "claude"]
@@ -58,9 +59,10 @@ class Ask:
 
 @dataclass(frozen=True)
 class Draft:
-    """The AI's draft for the question on the card. Empty when it had nothing it could stand behind."""
+    """The AI's draft for the question on the card. Empty value with the reason when it couldn't draft one."""
     question_id: str
     value: str
+    error: str = ""
     type: Literal["draft"] = "draft"
 
 
@@ -486,11 +488,16 @@ class Desk:
                 return None
             if not isinstance(answer, DraftRequest):
                 break
+            value, error = "", ""
             try:
                 value = suggest() if suggest is not None else ""
-            except Exception:  # noqa: BLE001 — a failed draft leaves the question to the user
-                value = ""
-            self.publish(Draft(question.question_id, value))
+            except DraftFailed as failed:
+                error = str(failed)
+            except Exception as exc:  # noqa: BLE001 — a failed draft leaves the question to the user
+                error = f"The AI couldn't draft this ({type(exc).__name__}). Try again, or type your own answer."
+            if not value and not error:
+                error = "The AI can't draft this question."
+            self.publish(Draft(question.question_id, value, error))
         if answer.skip or self._cancel:
             return None
         return answer
