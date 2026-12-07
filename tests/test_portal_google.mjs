@@ -219,9 +219,9 @@ test('An expired access token is renewed once from the Keychain session, then th
 });
 
 test('Fill sends the URL and remembered model, answers an inline question, and returns to idle on done',async()=>{
-  const env=environment('/','',null,{session:'from-keychain',stored:{pocketModel:'claude'}}); await load(env);
+  const env=environment('/','',null,{session:'from-keychain',stored:{pocketAI:'claude'}}); await load(env);
   const socket=FakeSocket.last;
-  assert.equal(env.get('model').value,'claude');
+  assert.equal(env.get('model').value,'own'); assert.equal(env.get('aiProvider').value,'claude');
   env.get('jobUrl').value='https://jobs.example.test/apply';
   env.get('applyForm').handlers.submit({preventDefault(){}});
   assert.deepEqual(socket.sent,[{type:'start',url:'https://jobs.example.test/apply',model:'claude'}]);
@@ -304,7 +304,7 @@ test('AI drafting asks for a key and model, saves them, and never echoes the key
   const off={gpt:{key_saved:false,key_from_env:false,model:'',model_from_env:false},claude:{key_saved:false,key_from_env:false,model:'',model_from_env:false}};
   const env=await signedInWith({ai:off,afterSave:{...off,gpt:{key_saved:true,key_from_env:false,model:'provider-model',model_from_env:false}}});
   assert.equal(env.get('aiSetup').hidden,true);
-  env.get('model').value='gpt'; env.get('model').handlers.change();
+  env.get('model').value='own'; env.get('aiProvider').value='gpt'; env.get('model').handlers.change();
   assert.equal(env.get('aiSetup').hidden,false);
   assert.match(env.get('aiStatus').textContent,/Get a key at platform.openai.com/);
   env.get('jobUrl').value='https://jobs.example.test/apply';

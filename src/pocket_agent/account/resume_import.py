@@ -164,8 +164,8 @@ Omit missing/uncertain fields. Respond only JSON, not commentary."""
             paths.clear()
             if cloud_name:
                 detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
-                warnings.append(f"{cloud_name} couldn't read this resume ({detail}). The built-in reader filled in what it "
-                                "could; check your API key and model ID under Choose your AI, then upload again.")
+                warnings.append(f"{cloud_name} couldn't read this resume. {detail} "
+                                "The built-in reader filled in what it could; upload again to retry.")
         finally:
             _PARSE_SLOTS.release()
     profile = _combine(_normalize_dates(ruled), _compact(profile))
@@ -185,7 +185,7 @@ Omit missing/uncertain fields. Respond only JSON, not commentary."""
             "parser": f"rules + {cloud_name or 'local model'}" if modeled else "rules"}
 
 
-_PROVIDER_NAMES = {"gemini": "Gemini", "gpt": "OpenAI", "claude": "Claude"}
+_PROVIDER_NAMES = {"builtin": "Gemini", "gemini": "Gemini", "gpt": "OpenAI", "claude": "Claude"}
 
 
 def _cloud(provider: str):

@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fill = sub.add_parser("fill", help="Fill an application form in the browser and stop before submit")
     fill.add_argument("url")
-    fill.add_argument("--model", default="gpt", choices=["none", "gemini", "gpt", "claude"], help="Hosted AI provider (API key and POCKET_AGENT_AI_MODEL required)")
+    fill.add_argument("--model", default="gpt", choices=["none", "builtin", "gemini", "gpt", "claude"], help="Hosted AI provider: builtin uses your Pocket Agent account; the others need an API key and model ID")
     fill.add_argument("--resume", type=Path)
     fill.add_argument("--account", action="store_true", help="Use a signed-in Supabase account snapshot instead of local files")
     fill.add_argument("--workday-accounts", action="store_true", help="Create/sign in to Workday accounts using macOS Keychain")

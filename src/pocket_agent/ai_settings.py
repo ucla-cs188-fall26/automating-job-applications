@@ -12,6 +12,14 @@ from pocket_agent.config import config_path
 
 PROVIDERS = {"gemini": "GEMINI_API_KEY", "gpt": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}
 _SERVICE = "pocket-agent:ai"
+# Gemini through the account project's `gemini` function, which holds the key: users need no key of their own.
+BUILTIN = "builtin"
+BUILTIN_MODEL = "gemini-2.5-flash"
+
+
+def builtin_ready() -> bool:
+    from pocket_agent.account.client import settings
+    return all(settings())
 
 
 def _ring():
@@ -33,17 +41,23 @@ def api_key(provider: str) -> str:
 
 def ready(provider: str) -> bool:
     """A key and a model ID are both set, so requests to this provider can go out."""
+    if provider == BUILTIN:
+        return builtin_ready()
     return provider in PROVIDERS and bool(api_key(provider)) and bool(model(provider))
 
 
 def model(provider: str) -> str:
+    if provider == BUILTIN:
+        return BUILTIN_MODEL
     return os.environ.get("POCKET_AGENT_AI_MODEL", "") or str(_models().get(provider) or "")
 
 
 def status() -> dict:
     return {provider: {"key_saved": bool(_stored_key(provider)), "key_from_env": bool(os.environ.get(variable)),
                        "model": model(provider), "model_from_env": bool(os.environ.get("POCKET_AGENT_AI_MODEL"))}
-            for provider, variable in PROVIDERS.items()}
+            for provider, variable in PROVIDERS.items()} | {
+        BUILTIN: {"builtin": True, "ready": builtin_ready(), "model": BUILTIN_MODEL,
+                  "key_saved": False, "key_from_env": False, "model_from_env": False}}
 
 
 def save(provider: str, *, key: str | None, model_id: str) -> None:

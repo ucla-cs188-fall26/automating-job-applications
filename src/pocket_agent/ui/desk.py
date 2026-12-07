@@ -21,7 +21,7 @@ from pocket_agent.account.runner import AccountFill, account_fill
 from pocket_agent.forms.answers import DraftFailed
 from pocket_agent.forms.engine import Asked, UserAnswer, fill_form
 
-Model = Literal["none", "gemini", "gpt", "claude"]
+Model = Literal["none", "builtin", "gemini", "gpt", "claude"]
 # Apply, Apply Manually, Sign In or Create Account, and the fills between them. The terminal allows the same.
 _ACCOUNT_STEPS = 20
 _GATE_HELP = {

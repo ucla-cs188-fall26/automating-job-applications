@@ -4,7 +4,7 @@
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
-It fills from your profile and saved answers first. If you choose an AI (Gemini, OpenAI GPT, or Claude), it reads your resume when you upload it and drafts answers when you ask, and nothing is filled until you approve it.
+It fills from your profile and saved answers first. With AI on (a built-in Gemini by default, or your own Gemini, OpenAI GPT, or Claude key), it reads your resume when you upload it and drafts answers when you ask, and nothing is filled until you approve it.
 
 ## System name and logo
 
@@ -58,7 +58,7 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 ### 4. Sign in and set up a profile (about 5 minutes)
 
 1. Click **Continue with Google** and choose your account. If macOS asks whether Python may use the Keychain, click **Always Allow**.
-2. **Optional, recommended:** under **Choose your AI**, pick **Gemini** (it has a free tier), paste a key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), pick a model (Gemini 2.5 Flash is the default), and click **Save AI settings**. You can also use OpenAI or Claude with your own key. With **Off**, a built-in reader still pulls out your details.
+2. **Choose your AI.** **Gemini, built in** is already selected and needs no key, so you can skip this step. To use your own Gemini, OpenAI, or Claude key instead, pick it there. With **Off**, a built-in reader still pulls out your details.
 3. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
 4. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. Each field says Required or Optional. Phone, phone country, and street address are always required. A fill can't start until the profile is complete. Made-up values are fine.
 
@@ -116,9 +116,9 @@ To see auto-resume on any form, click **Skip** on a required question, then answ
 
 ## Choosing an AI (optional)
 
-AI is off by default, and everything works without it. The first card in the app, **Choose your AI**, sets one provider for everything:
+The first card in the app, **Choose your AI**, sets one provider for everything. **Gemini, built in** is the default: it runs through your Pocket Agent account, so there is no key to get or paste. Everything also works with **Off**. To use your own key instead:
 
-1. Pick **Gemini** (free tier, key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), **OpenAI GPT** ([platform.openai.com/api-keys](https://platform.openai.com/api-keys)), or **Claude** ([console.anthropic.com](https://console.anthropic.com/settings/keys)).
+1. Pick **Gemini with your own key** (free tier, key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), **OpenAI GPT** ([platform.openai.com/api-keys](https://platform.openai.com/api-keys)), or **Claude** ([console.anthropic.com](https://console.anthropic.com/settings/keys)).
 2. Paste your key, pick one of the three suggested models or choose **Type a model ID**, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
 
 **Resume upload.** A built-in reader always pulls out your name, contact details, education, work history, and skills. With an AI chosen, the upload also sends the resume's sections to it, without the header, email addresses, phone numbers, or links, and every detail it returns must appear word for word in your resume. If the AI request fails, the upload still finishes and says why.
@@ -134,7 +134,7 @@ Every question card then shows **Ask AI for this** (except file uploads and pass
 | A salary question with no saved target | **Ask AI for this** looks up a range for the role and location, with sources |
 | An oddly worded field, or a status question like "Are you authorized to work in the US?" | The AI may match it to a fact you already gave |
 
-Each Fill or Continue makes at most 3 automatic AI requests (set `POCKET_AGENT_AI_MAX_CALLS` before starting the app to change it). After an API error, no more automatic requests are made in that fill. **Ask AI for this** is outside that limit: every click makes one request. Requests are billed to your own key.
+Each Fill or Continue makes at most 3 automatic AI requests (set `POCKET_AGENT_AI_MAX_CALLS` before starting the app to change it). After an API error, no more automatic requests are made in that fill. **Ask AI for this** is outside that limit: every click makes one request. With your own key, requests are billed to it. The built-in Gemini uses the project's shared free tier, so when many people use it at once it may say it is busy; try again in a minute or use your own key.
 
 ## Workday accounts
 
@@ -148,9 +148,11 @@ Many Workday sites need an account before the form. To let Pocket Agent handle i
 ## Your data
 
 - **Your account** (Supabase) holds your profile, your resume in a private storage bucket that only your account can read, your saved answers, and your fill history.
-- **Your Mac's Keychain** holds your sign-in, your AI key, and your Workday passwords.
+- **Your Mac's Keychain** holds your sign-in, your own AI key if you add one, and your Workday passwords. The built-in Gemini's key is a secret on the Supabase project and never reaches your computer.
 - **During a fill**, your profile and resume are copied into a private temporary folder, which is deleted when the fill ends.
-- **What leaves your computer:** the form's own site receives what is filled and uploaded. With an AI chosen, your AI provider receives your resume's sections when you upload it, and the question, the job description, and your profile when you click **Ask AI for this**. It never receives your email, phone, address, or demographic answers.
+- **What leaves your computer:** the form's own site receives what is filled and uploaded. With AI on, your AI provider (Google, for the built-in Gemini) receives your resume's sections when you upload it, and the question, the job description, and your profile when you click **Ask AI for this**. It never receives your email, phone, address, or demographic answers. On Gemini's free tier, Google may use what it receives to improve its products; use your own paid key if that matters to you.
+
+**Setting up the built-in Gemini (project owners, once).** The key lives only in Supabase, never in this repo. With the [Supabase CLI](https://supabase.com/docs/guides/cli), run `supabase link --project-ref itwafyswshzdcrsyieay`, then `supabase secrets set GEMINI_API_KEY=<key from aistudio.google.com/apikey>`, then `supabase functions deploy gemini --no-verify-jwt` (the function checks each caller's sign-in itself). Use a key from a Google Cloud project without billing, so the shared key can never cost money.
 
 See [Pocket Agent accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
 

@@ -294,3 +294,60 @@ def test_gemini_requests_and_replies_are_translated(monkeypatch):
     assert seen["url"].endswith("/models/gemini-test:generateContent") and seen["key"] == "gemini-key"
     assert seen["body"]["systemInstruction"] == {"parts": [{"text": "Be brief."}]}
     assert seen["body"]["contents"] == [{"role": "user", "parts": [{"text": "Hi"}]}] and seen["body"]["tools"] == [{"google_search": {}}]
+
+
+def test_builtin_gemini_goes_through_the_account_function_with_no_key_of_its_own(monkeypatch):
+    import httpx
+    from pocket_agent import ai_settings
+    from pocket_agent.forms import cloud
+    monkeypatch.setattr("pocket_agent.account.client.settings", lambda: ("https://project.supabase.test", "sb_publishable_x"))
+    monkeypatch.setattr("pocket_agent.account.auth.access_token", lambda: "user-jwt")
+    seen = {}
+
+    def handler(request):
+        seen["url"], seen["auth"], seen["apikey"] = str(request.url), request.headers.get("authorization"), request.headers.get("apikey")
+        seen["goog"], seen["body"] = request.headers.get("x-goog-api-key"), json.loads(request.content)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "A draft."}]}}]})
+    real = httpx.Client
+    monkeypatch.setattr(cloud.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    assert ai_settings.ready("builtin") and ai_settings.model("builtin") == "gemini-2.5-flash"
+    backend = cloud.CloudBackend("builtin", log=lambda _m: None)
+    reply = backend.complete([{"role": "user", "content": "Hi"}], model="gemini-2.5-flash", requested=True)
+    assert reply.text == "A draft."
+    assert seen["url"] == "https://project.supabase.test/functions/v1/gemini"
+    assert seen["auth"] == "Bearer user-jwt" and seen["apikey"] == "sb_publishable_x" and seen["goog"] is None
+    assert seen["body"]["model"] == "gemini-2.5-flash" and seen["body"]["body"]["contents"] == [{"role": "user", "parts": [{"text": "Hi"}]}]
+
+
+def test_builtin_gemini_explains_a_busy_free_tier(monkeypatch):
+    import httpx
+    from pocket_agent.forms import cloud
+    monkeypatch.setattr("pocket_agent.account.client.settings", lambda: ("https://project.supabase.test", "sb_publishable_x"))
+    monkeypatch.setattr("pocket_agent.account.auth.access_token", lambda: "user-jwt")
+    real = httpx.Client
+    monkeypatch.setattr(cloud.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(429)), **kw))
+    backend = cloud.CloudBackend("builtin", log=lambda _m: None)
+    with pytest.raises(RuntimeError, match="rate limit"):
+        backend.complete([{"role": "user", "content": "Hi"}], model="gemini-2.5-flash", requested=True)
+
+
+def test_builtin_gemini_needs_an_account_project(monkeypatch):
+    from pocket_agent.forms import cloud
+    monkeypatch.setattr("pocket_agent.account.client.settings", lambda: ("", ""))
+    with pytest.raises(ValueError, match="Sign in"):
+        cloud.CloudBackend("builtin", log=lambda _m: None)
+
+
+def test_an_overloaded_provider_is_retried_then_explained(monkeypatch):
+    import httpx
+    from pocket_agent.forms import cloud
+    monkeypatch.setattr("pocket_agent.ai_settings.api_key", lambda provider: "gemini-key")
+    monkeypatch.setattr(cloud.time, "sleep", lambda _s: None)
+    replies = iter([httpx.Response(503), httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
+    real = httpx.Client
+    monkeypatch.setattr(cloud.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(lambda r: next(replies)), **kw))
+    backend = cloud.CloudBackend("gemini", log=lambda _m: None)
+    assert backend.complete([{"role": "user", "content": "Hi"}], model="m", requested=True).text == "ok"
+    monkeypatch.setattr(cloud.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(503)), **kw))
+    with pytest.raises(RuntimeError, match="Gemini is overloaded right now"):
+        backend.complete([{"role": "user", "content": "Hi again"}], model="m", requested=True)

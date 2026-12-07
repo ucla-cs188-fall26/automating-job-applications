@@ -321,7 +321,7 @@ def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
 
     @app.post("/api/account/resume")
     def upload_resume(file: UploadFile = File(), expected_revision: int = Form(default=0, ge=0),
-                      provider: Literal["none", "gemini", "gpt", "claude"] = Form(default="none"), account=Depends(signed_in)):
+                      provider: Literal["none", "builtin", "gemini", "gpt", "claude"] = Form(default="none"), account=Depends(signed_in)):
         try:
             content = file.file.read(MAX_RESUME + 1)
         finally:

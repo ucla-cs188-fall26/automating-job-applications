@@ -124,7 +124,7 @@ Reply with only the answer itself: no preamble, labels, quotes, or JSON."""
             completion = self.backend.complete([{"role": "system", "content": prompt}, {"role": "user", "content": json.dumps(payload)}],
                                                model=self.model, temperature=0.5, max_tokens=800, **extra)
         except RuntimeError as exc:
-            raise DraftFailed(f"The AI request failed: {exc} Check your API key and model ID under AI drafting.") from None
+            raise DraftFailed(str(exc)) from None  # Cloud errors are written for the user.
         except Exception as exc:  # noqa: BLE001 — network errors may carry request details; name the type only
             raise DraftFailed(f"The AI request failed ({type(exc).__name__}). Check your connection and try again.") from None
         text = re.sub(r"<think>.*?</think>", "", completion.text or "", flags=re.S).strip()

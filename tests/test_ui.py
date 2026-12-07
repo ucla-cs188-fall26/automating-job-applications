@@ -241,7 +241,7 @@ def test_pages_do_not_cache_or_expose_tokens(client):
     assert 'id="googleLogin"' in page.text and 'id="fill"' in page.text and "<script>" not in page.text
     script = client.get("/app.js").text
     assert "innerHTML" not in script
-    assert script.count("localStorage.setItem(") == 1 and "localStorage.setItem('pocketModel'" in script
+    assert script.count("localStorage.setItem(") == 1 and "localStorage.setItem('pocketAI'" in script
 
 
 def test_profile_conflicts_and_validation(client):
@@ -419,6 +419,7 @@ def test_ai_keys_are_saved_to_keychain_and_never_returned(client, monkeypatch, t
     assert client.put("/api/ai/gpt", json={"model": "provider-model-2"}).json()["gpt"]["key_saved"] is True
     assert client.put("/api/ai/gpt", json={"api_key": "short", "model": "m"}).status_code == 422
     assert client.put("/api/ai/mistral", json={"model": "m"}).status_code == 422
+    assert client.put("/api/ai/builtin", json={"api_key": "AIza-test-0123456789", "model": "m"}).status_code == 422  # Its key lives in Supabase.
     assert client.put("/api/ai/gemini", json={"api_key": "AIza-test-0123456789", "model": "gemini-model"}).json()["gemini"]["key_saved"]
     assert client.put("/api/ai/gpt", json={"api_key": "sk-evil-0123456789", "model": "m"},
                       headers={"Origin": "https://evil.example"}).status_code == 403

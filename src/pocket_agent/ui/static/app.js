@@ -295,7 +295,7 @@ $('resumeFile').addEventListener('change', async () => {
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error('Choose a PDF resume, 10 MB or smaller.');
     const form = new FormData(); form.append('file',file); form.append('expected_revision',String(revision));
-    const provider = aiReady($('model').value) ? $('model').value : 'none';
+    const provider = aiReady(aiChoice()) ? aiChoice() : 'none';
     form.append('provider', provider);
     busy(true);
     $('parseState').textContent = (provider === 'none' ? 'Reading your resume' : 'Reading your resume with ' + AI_NAMES[provider][0])
@@ -634,14 +634,14 @@ function startFill(message) {
   if (message.type === 'start') resetProgress(); else progress.error = false;
   $('fillResult').textContent = ''; $('continueFill').hidden = true; $('stopWatching').hidden = true;
   desk.watching = false; setPhase('filling');
-  desk.socket.send(JSON.stringify({...message, model:$('model').value}));
+  desk.socket.send(JSON.stringify({...message, model:aiChoice()}));
 }
 $('applyForm').addEventListener('submit', event => {
   event.preventDefault();
   try {
     const url = new URL($('jobUrl').value.trim());
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Enter an HTTPS application URL without embedded credentials.');
-    if ($('model').value !== 'none' && aiStatus && !aiReady($('model').value)) throw new Error('Finish setting up your AI in step 01, or choose Off.');
+    if (aiChoice() !== 'none' && aiStatus && !aiReady(aiChoice())) throw new Error('Finish setting up your AI in step 01, or choose Off.');
     startFill({type:'start', url:url.href});
   } catch (error) { notice(error.message, true); }
 });
@@ -655,10 +655,19 @@ $('stopWatching').addEventListener('click', () => {
 $('askSend').addEventListener('click', () => sendAnswer(false));
 $('askAI').addEventListener('click', askForDraft);
 $('askSkip').addEventListener('click', () => sendAnswer(true));
-try { const saved = localStorage.getItem('pocketModel'); if (['none','gemini','gpt','claude'].includes(saved)) $('model').value = saved; } catch {}
-$('model').addEventListener('change', () => { try { localStorage.setItem('pocketModel', $('model').value); } catch {} renderAI(); });
+// The provider requests go to: built in, off, or the one picked under Use my own AI key.
+function aiChoice() { return $('model').value === 'own' ? ($('aiProvider').value || 'gemini') : $('model').value; }
+// A new storage name, so choices saved before the built-in Gemini existed start on it.
+try {
+  const saved = localStorage.getItem('pocketAI');
+  if (['none','builtin'].includes(saved)) $('model').value = saved;
+  else if (['gemini','gpt','claude'].includes(saved)) { $('model').value = 'own'; $('aiProvider').value = saved; }
+} catch {}
+function aiChanged() { try { localStorage.setItem('pocketAI', aiChoice()); } catch {} renderAI(); }
+$('model').addEventListener('change', aiChanged);
+$('aiProvider').addEventListener('change', aiChanged);
 let aiStatus = null;
-const AI_NAMES = {gemini:['Gemini','GEMINI_API_KEY'], gpt:['OpenAI','OPENAI_API_KEY'], claude:['Claude','ANTHROPIC_API_KEY']};
+const AI_NAMES = {builtin:['Gemini (built in)',''], gemini:['Gemini','GEMINI_API_KEY'], gpt:['OpenAI','OPENAI_API_KEY'], claude:['Claude','ANTHROPIC_API_KEY']};
 // Where to get a key, and an example model ID. The user can type any model their account offers.
 const AI_HELP = {gemini:['aistudio.google.com/apikey','gemini-2.5-flash'], gpt:['platform.openai.com/api-keys','gpt-5-mini'], claude:['console.anthropic.com/settings/keys','claude-haiku-5-5']};
 // Three popular, low-cost models per provider, cheapest-to-run first among good choices. Any other ID can be typed.
@@ -686,11 +695,15 @@ $('aiModelPick').addEventListener('change', () => {
 });
 function aiReady(provider) {
   const state = aiStatus && aiStatus[provider];
+  if (state && state.builtin) return Boolean(state.ready);
   return Boolean(state && (state.key_saved || state.key_from_env) && state.model);
 }
 function renderAI() {
-  const provider = $('model').value, state = aiStatus && aiStatus[provider];
-  $('aiSetup').hidden = provider === 'none' || !state;
+  const provider = aiChoice(), state = aiStatus && aiStatus[provider];
+  $('aiSetup').hidden = provider === 'none' || !state || Boolean(state.builtin);
+  $('aiBuiltin').hidden = provider !== 'builtin';
+  $('aiBuiltin').textContent = aiReady('builtin') ? 'Ready. No key needed: uploads and Ask AI for this use Gemini through your Pocket Agent account.'
+    : 'Sign in to use the built-in Gemini.';
   $('aiSummary').textContent = !AI_NAMES[provider] ? 'AI: off. Choose one in step 01 to use Ask AI for this.'
     : 'AI: ' + AI_NAMES[provider][0] + (aiReady(provider) ? '' : ' (finish setting it up in step 01)') + '.';
   if ($('aiSetup').hidden) return;
@@ -711,7 +724,7 @@ async function loadAI() {
   renderAI();
 }
 $('aiSave').addEventListener('click', async () => {
-  const provider = $('model').value, key = $('aiKey').value.trim(), model = $('aiModel').value.trim();
+  const provider = aiChoice(), key = $('aiKey').value.trim(), model = $('aiModel').value.trim();
   $('aiSave').disabled = true;
   try {
     if (!model) throw new Error('Pick a model, or type a model ID from your provider account.');
@@ -721,7 +734,7 @@ $('aiSave').addEventListener('click', async () => {
   finally { $('aiSave').disabled = false; }
 });
 $('aiForget').addEventListener('click', async () => {
-  try { aiStatus = await api('/api/ai/' + $('model').value, {method:'DELETE'}); renderAI(); notice('Saved API key removed.'); }
+  try { aiStatus = await api('/api/ai/' + aiChoice(), {method:'DELETE'}); renderAI(); notice('Saved API key removed.'); }
   catch (error) { notice(error.message, true); }
 });
 
