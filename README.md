@@ -14,8 +14,8 @@ It fills from your profile and saved answers first. With AI on (a built-in Gemin
 ## Final submission
 
 - **Branch:** `main`
-- **Commit:** [`da63ad4`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/da63ad47a251e57327ed7cba601eeabc2b445000). Commits after it only update this README.
-- **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: https://youtu.be/gArMA6p0zVo
+- **Commit:** [`011b8c0`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/011b8c07189b5a5d00957e4ef04337b82f274cf0)
+- **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: [Final walkthrough of both scenarios](https://youtu.be/vk6XbIkr-JM)
 
 ## Quick start (about 25 minutes)
 
