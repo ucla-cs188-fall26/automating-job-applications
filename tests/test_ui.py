@@ -339,7 +339,7 @@ def test_desk_fill_asks_inline_syncs_answers_and_records_the_run(monkeypatch, tm
             ask = receive_until(socket, "ask")[-1]
             assert ask.pop("question_id")
             assert ask == {"type": "ask", "key": "referrer_name", "label": "Referrer name", "question": "Who referred you?",
-                           "kind": "text", "options": [], "sensitive": False, "can_draft": False}
+                           "kind": "text", "options": [], "sensitive": False, "can_draft": False, "can_search": False}
 
             socket.send_json({"type": "start", "url": "https://jobs.example.test/other"})
             assert socket.receive_json()["message"].startswith("A fill is already running")
@@ -548,6 +548,7 @@ def test_desk_leaves_workday_steps_to_the_user_when_off_or_stuck(monkeypatch, tm
             events = receive_until(socket, "done")
             texts = [e.get("text", "") for e in events]
             assert seen[-1] == {"gate": "login"} and any(t.startswith("Complete Workday email verification") for t in texts)
+            assert any(e.get("kind") == "blocked" and e.get("text", "").startswith("Complete Workday email verification") for e in events)
             assert not any("This page needs you" in text for text in texts) and events[-1]["status"] == "blocked"
 
             monkeypatch.setattr(desk_module, "fill_form", GatedFill(["login"]))
@@ -664,6 +665,35 @@ def test_ask_ai_drafts_on_the_fill_thread_and_the_question_keeps_waiting():
     drafts = [item for item in sent if isinstance(item, desk_module.Draft)]
     assert drafts == [desk_module.Draft("q1", "A drafted answer.")]
     assert result["answer"].value == "A drafted answer."
+
+
+def test_workday_choice_search_over_websocket(monkeypatch, tmp_path):
+    from pocket_agent.forms.engine import Asked
+
+    seen = []
+    searches = []
+
+    def search(query):
+        searches.append(query)
+        return ("LinkedIn", "LinkedIn Job Slots")
+
+    question = Asked("source", "Source", "How did you hear about us?", kind="workday_prompt", search=search)
+    monkeypatch.setattr(desk_module, "fill_form", scripted_fill([question], seen))
+    with make_client(monkeypatch, tmp_path, profile=ready_profile()) as client:
+        with client.websocket_connect(WS) as socket:
+            socket.send_json({"type": "start", "url": "https://jobs.example.test/apply", "model": "none"})
+            ask = receive_until(socket, "ask")[-1]
+            assert ask["can_search"]
+            socket.send_json({"type": "choice_search", "question_id": "old-question", "query": "wrong"})
+            socket.send_json({"type": "choice_search", "question_id": ask["question_id"], "query": "linkedin"})
+            assert socket.receive_json() == {
+                "type": "choice_results", "question_id": ask["question_id"],
+                "options": ["LinkedIn", "LinkedIn Job Slots"], "error": "",
+            }
+            socket.send_json({"type": "answer", "question_id": ask["question_id"], "value": "LinkedIn"})
+            receive_until(socket, "done")
+    assert searches == ["linkedin"]
+    assert [answer[1] for answer in client.state.saved_answers] == ["LinkedIn"]
 
 
 def test_ask_ai_is_refused_when_the_question_cannot_be_drafted():

@@ -490,7 +490,49 @@ function choiceBoxes(options, multiple) {
   // "Select all that apply" goes back one option per line, so a label with a comma stays whole.
   return [group, () => [...group.querySelectorAll('input:checked')].map(input => input.value).join('\n')];
 }
+function updateWorkdayChoices(select, options) {
+  const blank = document.createElement('option');
+  blank.value = ''; blank.textContent = options.length ? 'Choose one' : 'No choices available';
+  select.replaceChildren(blank);
+  for (const value of options) {
+    const option = document.createElement('option');
+    option.value = value; option.textContent = value; select.append(option);
+  }
+  select.disabled = !options.length;
+}
+function workdayChoiceControl(event) {
+  const wrap = document.createElement('div');
+  const search = document.createElement('input');
+  search.type = 'search'; search.maxLength = 200; search.placeholder = 'Search Workday choices';
+  search.setAttribute('aria-label', 'Search Workday choices');
+  const button = document.createElement('button');
+  button.type = 'button'; button.textContent = 'Search';
+  const select = document.createElement('select');
+  select.id = 'askValue'; select.setAttribute('aria-label', 'Workday choices');
+  const note = document.createElement('p');
+  note.setAttribute('role', 'status');
+  note.textContent = event.options.length ? '' : 'Search for a choice, then select a result.';
+  updateWorkdayChoices(select, event.options);
+  button.addEventListener('click', () => {
+    const query = search.value.trim();
+    if (!query || button.disabled) return;
+    button.disabled = true;
+    updateWorkdayChoices(select, []);
+    note.textContent = 'Searching Workday…';
+    desk.socket.send(JSON.stringify({type: 'choice_search', question_id: event.question_id, query}));
+  });
+  search.addEventListener('keydown', key => {
+    if (key.key === 'Enter') { key.preventDefault(); button.click(); }
+  });
+  wrap.append(search, button, select, note);
+  return [wrap, () => select.value, result => {
+    button.disabled = false;
+    updateWorkdayChoices(select, result.options);
+    note.textContent = result.error || (result.options.length ? '' : 'No matches. Try a shorter search or choose in Workday.');
+  }];
+}
 function askControl(event) {
+  if (event.can_search) return workdayChoiceControl(event);
   const options = event.options || [];
   const yesNo = options.length === 2 && options[0] === 'Yes' && options[1] === 'No';
   if (event.kind === 'checkbox' && options.length) return choiceButtons(options, options.map(value => TICK[value] || value));
@@ -536,8 +578,8 @@ function prefill(control, draft) {
 function showAsk(event) {
   desk.asking = event;
   $('askSection').textContent = event.label; $('askQuestion').textContent = event.question;
-  const [control, read] = askControl(event);
-  desk.control = control; desk.read = read;
+  const [control, read, showChoices] = askControl(event);
+  desk.control = control; desk.read = read; desk.showChoices = showChoices;
   $('askDraftNote').hidden = true;
   $('askSend').textContent = 'Send answer';
   const askAI = $('askAI');
@@ -569,7 +611,7 @@ function showDraft(event) {
 }
 function sendAnswer(skip) {
   const value = skip ? '' : desk.read();
-  if (!skip && !value && desk.asking && desk.asking.options && desk.asking.options.length && desk.asking.kind !== 'typeahead') {
+  if (!skip && !value && desk.asking && (desk.asking.can_search || (desk.asking.options?.length && desk.asking.kind !== 'typeahead'))) {
     notice('Choose one of the options, or click Skip.', true);
     return;
   }
@@ -591,6 +633,7 @@ const deskEvents = {
     if (kind === 'filled') progress.filled += 1;
     if (kind === 'ai') progress.ai += 1;
     if (kind === 'detail') return;
+    if (kind === 'blocked') { progress.error = true; showNow(event.text); return; }
     progress.error = false;
     // A note or an AI line shows as it is; the AI finishing goes back to the progress line unless it has something to say.
     showNow(kind === 'note' || kind === 'ai' || (kind === 'ai_done' && event.text) ? event.text : progressText());
@@ -598,6 +641,9 @@ const deskEvents = {
   error: event => { progress.error = true; showNow(event.message, true); },
   ask: showAsk,
   draft: showDraft,
+  choice_results: event => {
+    if (desk.asking?.question_id === event.question_id) desk.showChoices?.(event);
+  },
   // After a blocked fill the server watches the browser page and picks up by itself once it is fixed.
   watch: event => {
     desk.watching = event.active;

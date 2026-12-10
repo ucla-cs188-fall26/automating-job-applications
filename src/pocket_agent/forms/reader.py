@@ -14,6 +14,10 @@ _EXTRACT = r"""
   const clean = (value) => (value || "").replace(/[*\u2731]/g, "").replace(/\s+/g, " ").trim();
   // Labels whose raw text carried a required mark (* or Lever's \u2731) before clean() dropped it.
   const marked = new Set();
+  const workday = /\.myworkday(?:jobs|site)\.com$/.test(location.hostname);
+  const workdayListbox = el => workday && el.matches('button[aria-haspopup="listbox"]');
+  const workdaySelect = el => workdayListbox(el) &&
+    (el.name || el.closest('[data-automation-id^="formField"]') || el.labels?.length);
   const note = (el, node) => {
     if (/[*\u2731]/.test((node && node.textContent) || "")) marked.add(el);
   };
@@ -86,12 +90,17 @@ _EXTRACT = r"""
     if (aria) return clean(aria);
     const labelled = el.getAttribute && el.getAttribute("aria-labelledby");
     if (labelled) {
-      const text = labelled.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map(textOf).join(" ");
+      const nodes = labelled.split(/\s+/).map(id => document.getElementById(id)).filter(Boolean);
+      nodes.forEach(node => note(el, node));
+      const text = nodes.map(textOf).join(" ");
       if (clean(text)) return clean(text);
     }
     if (el.id) {
       const lab = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-      if (lab && clean(textOf(lab))) return clean(textOf(lab));
+      if (lab && clean(textOf(lab))) {
+        note(el, lab);
+        return clean(textOf(lab));
+      }
     }
     const wrap = el.closest && el.closest("label");
     if (wrap) {
@@ -171,7 +180,7 @@ _EXTRACT = r"""
       list_id: "",
     });
   }
-  const controls = [...document.querySelectorAll('input, textarea, select, button[role=combobox], button[aria-haspopup=listbox][name]')];
+  const controls = [...document.querySelectorAll('input, textarea, select, button[role=combobox], button[aria-haspopup=listbox]')];
   for (const el of controls) {
     // Upload widgets often hide the real file input behind a visible drop zone.
     const shown = visible(el) || (el.type === "file" && (
@@ -183,17 +192,23 @@ _EXTRACT = r"""
     if (type === "password") continue;
     // Honeypots (Workday's "beecatcher": "This input is for robots only") must stay empty.
     if (el.getAttribute("data-automation-id") === "beecatcher" || /for robots only|do not enter if you'?re human/i.test(labelFor(el))) continue;
-    if (["hidden", "submit", "button", "reset", "radio", "checkbox"].includes(type) && el.getAttribute("role") !== "combobox" && !(el.tagName === 'BUTTON' && el.name && el.getAttribute('aria-haspopup') === 'listbox')) {
+    if (["hidden", "submit", "button", "reset", "radio", "checkbox"].includes(type) && el.getAttribute("role") !== "combobox" && !workdaySelect(el)) {
       if (type !== "checkbox") continue;
     }
     const workdayResume = type === "file" && /\.myworkday(?:jobs|site)\.com$/.test(location.hostname)
       && /autofill with resume/i.test(document.body.innerText) && document.querySelectorAll('input[type=file]').length === 1;
-    const workday = /\.myworkday(?:jobs|site)\.com$/.test(location.hostname);
-    const workdaySelect = workday && el.tagName === 'BUTTON' && el.getAttribute('aria-haspopup') === 'listbox' && el.name;
+    const isWorkdaySelect = workdaySelect(el);
+    const workdayField = workday && el.closest('[data-automation-id^="formField"]');
+    const workdayLabel = workdayField && workdayField.querySelector('label:not(:has(input, textarea, select, button))');
+    const requiredError = workdayField && [...workdayField.querySelectorAll('[role="alert"], [data-automation-id="errorMessage"]')]
+      .some(node => visible(node) && /\brequired\b|must have a value/i.test(textOf(node)));
+    if (workdayLabel) note(el, workdayLabel);
     let label = workdayResume ? "Resume" : agreedTo.has(el) ? agreedTo.get(el) : (labelFor(el) || (type === "file" ? ownTitle(el) || heading(el) : ""));
-    if (workdaySelect) {
+    if (isWorkdaySelect) {
       const lab = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-      label = lab ? clean(textOf(lab)) : clean(label.replace(textOf(el), '').replace(/\brequired\b/ig, ''));
+      if (lab) note(el, lab);
+      label = lab || workdayLabel ? clean(textOf(lab || workdayLabel))
+        : clean(label.replace(textOf(el), '').replace(/\brequired\b/ig, ''));
     }
     const placeholder = el.getAttribute("placeholder") || "";
     let kind = "text";
@@ -202,7 +217,7 @@ _EXTRACT = r"""
     const listbox = document.getElementById(el.getAttribute("aria-controls") || "");
     // Some selects (Eightfold) only build their listbox when opened; options are read when filling.
     const lazyList = el.tagName === "INPUT" && el.getAttribute("role") === "combobox" && !el.readOnly && !!el.getAttribute("aria-controls") && !(listbox && listbox.querySelector("[role=option]"));
-    if (workdaySelect) {
+    if (isWorkdaySelect) {
       kind = 'workday_select';
       value = /^(select one|select|choose one|choose)$/i.test(clean(textOf(el))) ? '' : clean(textOf(el));
     } else if (workday && el.getAttribute('data-uxi-widget-type') === 'selectinput' && el.getAttribute('enterkeyhint') === 'search') {
@@ -261,7 +276,7 @@ _EXTRACT = r"""
       order: spot.top * 1000 + spot.left,
       label,
       kind,
-      required: el.required || el.getAttribute("aria-required") === "true" || !!el.closest("[role=group][aria-required=true]") || marked.has(el) || (workdaySelect && /\brequired\b/i.test(el.getAttribute('aria-label') || '')),
+      required: el.required || el.getAttribute("aria-required") === "true" || !!el.closest("[role=group][aria-required=true]") || marked.has(el) || !!requiredError || (isWorkdaySelect && /\brequired\b/i.test(el.getAttribute('aria-label') || '')),
       options,
       placeholder,
       heading: heading(el),
@@ -272,7 +287,7 @@ _EXTRACT = r"""
   }
   const buttons = [];
   for (const button of document.querySelectorAll("button")) {
-    if (!visible(button) || button.getAttribute("role") === "combobox" || (button.name && button.getAttribute('aria-haspopup') === 'listbox')) continue;
+    if (!visible(button) || button.getAttribute("role") === "combobox" || workdayListbox(button) || (button.name && button.getAttribute('aria-haspopup') === 'listbox')) continue;
     buttons.push({
       uid: stamp(button),
       text: clean(textOf(button) || button.getAttribute("aria-label") || button.getAttribute("title") || ""),
@@ -286,8 +301,11 @@ _EXTRACT = r"""
   // Workday: <li data-automation-id="progressBarActiveStep">current step 2 of 7 ...</li>
   const progressNode = document.getElementById("progress") || document.querySelector("[data-automation-id=progressBarActiveStep]");
   const progress = progressNode ? textOf(progressNode) : "";
+  // Workday postings may have unrelated controls (language, search) alongside Apply.
+  const workdayPosting = workday && !progress && /\/job\/.+/i.test(location.pathname) &&
+    !/\/apply(?:\/|$)/i.test(location.pathname);
   const alerts = [...document.querySelectorAll("[role=alert]")].filter(visible).map(textOf);
-  const headings = [...document.querySelectorAll("h1, h2, h3")].filter(visible).map((el) => clean(textOf(el)).toLowerCase());
+  const headings = [...document.querySelectorAll("h1, h2, h3, [role=heading]")].filter(visible).map((el) => clean(textOf(el)).toLowerCase());
   let gate = "";
   let gateReason = "";
   // A challenge drawn in a visible iframe never shows up in body text. A hidden invisible-mode badge is not a challenge.
@@ -300,7 +318,7 @@ _EXTRACT = r"""
   } else if (otp.length || headings.some((text) => /verify your (email|account)|verification code|check your (email|inbox)/.test(text))) {
     gate = "verification";
     gateReason = otp.length ? "one-time code field" : "verification heading";
-  } else if (password || headings.some((text) => /^(sign in|log in|create an account|create your account)\b/.test(text) || /sign in to apply/.test(text))) {
+  } else if (password || headings.some((text) => /^(sign in|log in|create (?:an |your )?account)\b/.test(text) || /sign in to apply/.test(text))) {
     gate = "login";
     gateReason = password ? "password field" : "auth heading";
   }
@@ -309,7 +327,7 @@ _EXTRACT = r"""
   else if ([...document.querySelectorAll("[role=dialog][aria-modal=true], [role=alertdialog]")].some((box) => visible(box) && !/cookie/i.test(textOf(box)) && [...box.querySelectorAll("button")].some((el) => visible(el) && /^(i agree|agree|i accept|accept)$/i.test(clean(textOf(el)))))) {
     gate = "consent";
     gateReason = "agreement dialog";
-  } else if (!fields.length && [...document.querySelectorAll("a, button")].some((el) => visible(el) && (/^(adventureButton|applyManually)$/.test(el.getAttribute("data-automation-id") || "") || /^(apply|apply now|apply manually|apply for this (job|position|role)|start (your )?application)$/i.test(clean(textOf(el)))))) {
+  } else if ((!fields.length || workdayPosting) && [...document.querySelectorAll("a, button")].some((el) => visible(el) && (/^(adventureButton|applyManually)$/.test(el.getAttribute("data-automation-id") || "") || /^(apply|apply now|apply manually|apply for this (job|position|role)|start (your )?application)$/i.test(clean(textOf(el)))))) {
     gate = "start";
     gateReason = "apply control";
   }

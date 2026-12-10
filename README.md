@@ -4,7 +4,7 @@
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
-It fills from your profile and saved answers first. With AI on (a built-in Gemini by default, or your own Gemini, OpenAI GPT, or Claude key), it reads your resume when you upload it and drafts answers when you ask, and nothing is filled until you approve it.
+It fills from your profile and saved answers first. With AI on (a built-in Gemini by default, or your own Gemini, OpenAI GPT, or Claude key), it reads your resume when you upload it and drafts answers when you ask, and waits for you to approve each draft before filling it.
 
 ## System name and logo
 
@@ -13,9 +13,9 @@ It fills from your profile and saved answers first. With AI on (a built-in Gemin
 
 ## Final submission
 
-- **Branch:** `main`
-- **Commit:** [`011b8c0`](https://github.com/ucla-cs188-fall26/automating-job-applications/commit/011b8c07189b5a5d00957e4ef04337b82f274cf0)
-- **Core scenarios:** [Scenario 1, Greenhouse](#5-scenario-1-a-greenhouse-application-about-5-minutes) and [Scenario 2, Workday with account creation](#6-scenario-2-a-workday-application-with-account-creation-about-10-minutes). Video: [Final walkthrough of both scenarios](https://youtu.be/vk6XbIkr-JM)
+- **Final version:** [Latest commit on main](https://github.com/ucla-cs188-fall26/automating-job-applications/commits/main/)
+- **Start here:** [StubHub Greenhouse test posting](https://job-boards.eu.greenhouse.io/stubhubinc/jobs/5027626101). Greenhouse is recommended for the smoothest first test.
+- [Application walkthrough](#5-test-the-application-workflow) · [Walkthrough video](https://youtu.be/vk6XbIkr-JM)
 
 ## Quick start (about 25 minutes)
 
@@ -62,55 +62,17 @@ A tab opens at `http://127.0.0.1:8000`. Leave this terminal running.
 3. Under **Upload once**, upload a resume PDF. To use the fictional sample applicant, upload `examples/resume.pdf` from this folder.
 4. Under **Just the missing details**, fill in the fields the resume didn't cover, then click **Save missing details**. Each field says Required or Optional. Phone, phone country, and street address are always required. A fill can't start until the profile is complete. Made-up values are fine.
 
-### 5. Scenario 1: a Greenhouse application (about 5 minutes)
+### 5. Test the application workflow
 
-A single-page application with no account to create.
+1. Under **Apply**, paste the [StubHub Greenhouse link](https://job-boards.eu.greenhouse.io/stubhubinc/jobs/5027626101) and click **Fill**. If the posting closes, try [Authentic Insurance](https://job-boards.greenhouse.io/authenticinsurance/jobs/4114318009) or [Twitch](https://job-boards.greenhouse.io/twitch/jobs/8906750002). Greenhouse uses a single form and needs no employer account.
+2. Watch EZ Jobs fill the application in Chromium. Answer any question cards. For written questions, **Ask AI for this** can draft an answer for you to edit or approve.
+3. When filling stops, review the form in Chromium. Leave it unsubmitted for the demo.
 
-1. Under **Apply**, paste this link and click **Fill**:
+**Optional Workday test** (If Workday shows **Errors Found** or stops advancing, resolve the flagged fields directly in Chromium.)
 
-   ```text
-   https://job-boards.eu.greenhouse.io/stubhubinc/jobs/5027626101
-   ```
+Try [Intuitive](https://intuitive.wd1.myworkdayjobs.com/en-US/irtc_careers/job/Huntsville%2C-AL/Software-Engineer_2627-172), [Everfox](https://evergreenix.wd1.myworkdayjobs.com/external-careers2/job/USA_TX_Richardson/Software-Engineer-I_JR500763), or [Nike](https://nike.wd1.myworkdayjobs.com/nke/job/Beaverton-Oregon/Software-Engineer-I_R-97294). If a posting closes, use another active Workday posting.
 
-   If that job link has expired, try one of these instead:
-
-   ```text
-   https://job-boards.greenhouse.io/authenticinsurance/jobs/4114318009
-   https://job-boards.greenhouse.io/twitch/jobs/8906750002
-   ```
-
-2. A Chromium window opens and fills your contact details, education, links, and resume. The app shows one live line, for example "Filling Contact Information · 5 filled".
-3. When a question card appears, answer it, or click **Skip**.
-4. The fill stops before Submit, and the app shows a summary such as "9 filled · 3 answered by you". Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
-
-**Optional: Ask AI for this.** If you chose an AI under **Choose your AI**, question cards, such as "Why do you want to join this company?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
-
-### 6. Scenario 2: a Workday application with account creation (about 10 minutes)
-
-A multi-step application behind a Workday account.
-
-**Before you start:**
-- This creates a real account in that employer's Workday, using the email in your profile. Use your own email in **Just the missing details**, not the sample resume's made-up one, so the verification email reaches you.
-- Use a posting whose address contains `myworkdayjobs.com`. A company's own domain isn't supported.
-
-1. Under **Apply**, paste this Workday job link:
-
-   ```text
-   https://intuitive.wd1.myworkdayjobs.com/en-US/irtc_careers/job/Huntsville%2C-AL/Software-Engineer_2627-172
-   ```
-
-   If that job link has expired, try one of these instead:
-
-   ```text
-   https://evergreenix.wd1.myworkdayjobs.com/external-careers2/job/USA_TX_Richardson/Software-Engineer-I_JR500763
-   https://nike.wd1.myworkdayjobs.com/nke/job/Beaverton-Oregon/Software-Engineer-I_R-97294
-   ```
-2. Tick **Sign in or create a Workday account for me**. To choose the password yourself, click **Use my own password**. Otherwise EZ Jobs makes one. Either way, it is kept in your Mac's Keychain.
-3. Click **Fill**. EZ Jobs clicks **Apply** and **Apply Manually**, creates the account or signs in, and fills each step: My Information, My Experience, and the application questions.
-4. **If it gets stuck** (an email to verify, a CAPTCHA, or a field Workday rejects), the app says it is watching the browser. Fix it in the Chromium window, for example by clicking the link in the verification email. About 6 seconds later the app shows "Picked up: …" and keeps filling. You don't click anything in the app.
-5. Answer any question cards. The fill stops at **Review**. **Don't submit it** unless you mean to apply.
-
-To see auto-resume on any form, click **Skip** on a required question, then answer it yourself in the Chromium window.
+Paste the Workday link into **Apply**, tick **Sign in or create a Workday account for me**, and click **Fill**. This may create a real employer account, so use an email you can verify. Complete email verification, CAPTCHA, and any required corrections in Chromium. If filling does not resume automatically, click **Continue on this page** after resolving the issue. Leave the application unsubmitted at Review.
 
 ### If something goes wrong
 
@@ -142,13 +104,13 @@ The first card in the app, **Choose your AI**, sets one provider for everything.
 **Resume upload.** A built-in reader always pulls out your name, contact details, education, work history, and skills. With an AI chosen, the upload also sends the resume's sections to it, without the header, email addresses, phone numbers, or links, and every detail it returns must appear word for word in your resume. If the AI request fails, the upload still finishes and says why.
 
 **Ask AI for this.**
-Every question card then shows **Ask AI for this** (except file uploads and passwords). Clicking it sends the question, its choices, the job page, your resume, and your profile to the AI, and the draft appears in the card's answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose. Your email, phone, address, and demographic answers are never sent. If the AI can't answer, the card says why, for example a rejected API key.
+When a question card offers **Ask AI for this**, click it to request a draft. The provider receives the question and choices, job context, extracted resume text, and a filtered profile. Click **Use this answer**, edit it first, or skip it. If the request fails, the card shows the error.
 
 | Situation | What happens |
 | --- | --- |
 | A fact from your profile or a saved answer | Filled directly, with no AI |
 | A missing personal fact or preference | You are asked; the AI never guesses it |
-| Any question you're asked | You can click **Ask AI for this** for a draft from your profile and resume |
+| A card with **Ask AI for this** | You can request a draft from your profile and resume |
 | A salary question with no saved target | **Ask AI for this** looks up a range for the role and location, with sources |
 | An oddly worded field, or a status question like "Are you authorized to work in the US?" | The AI may match it to a fact you already gave |
 
@@ -168,11 +130,11 @@ Many Workday sites need an account before the form. To let EZ Jobs handle it, pa
 - **Your account** (Supabase) holds your profile, your resume in a private storage bucket that only your account can read, your saved answers, and your fill history.
 - **Your Mac's Keychain** holds your sign-in, your own AI key if you add one, and your Workday passwords. The built-in Gemini's key is a secret on the Supabase project and never reaches your computer.
 - **During a fill**, your profile and resume are copied into a private temporary folder, which is deleted when the fill ends.
-- **What leaves your computer:** the form's own site receives what is filled and uploaded. With AI on, your AI provider (Google, for the built-in Gemini) receives your resume's sections when you upload it, and the question, the job description, and your profile when you click **Ask AI for this**. It never receives your email, phone, address, or demographic answers. On Gemini's free tier, Google may use what it receives to improve its products; use your own paid key if that matters to you.
+- **What leaves your computer:** the form's own site receives what is filled and uploaded. With AI enabled, the selected provider processes resume sections during upload and receives the drafting inputs described above when you request a draft. The app filters contact details and demographic fields from the structured profile sent for drafting. Personal information can still appear in extracted resume text or other free-text inputs. Choose **Off** to avoid sending data to an AI provider.
 
 **Setting up the built-in Gemini (project owners, once).** The key lives only in Supabase, never in this repo. With the [Supabase CLI](https://supabase.com/docs/guides/cli), run `supabase link --project-ref itwafyswshzdcrsyieay`, then `supabase secrets set GEMINI_API_KEY=<key from aistudio.google.com/apikey>`, then `supabase functions deploy gemini --no-verify-jwt` (the function checks each caller's sign-in itself). Use a key from a Google Cloud project without billing, so the shared key can never cost money.
 
-See [EZ Jobs accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
+See the [Supabase setup guide](supabase/README.md) to run it with your own project.
 
 ## Development
 

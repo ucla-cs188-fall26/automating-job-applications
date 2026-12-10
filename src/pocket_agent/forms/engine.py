@@ -90,6 +90,7 @@ class Asked:
     section: str = ""
     # Drafts an answer with the AI when the user asks for one, on the fill's own thread. None: no AI for this question.
     suggest: Callable[[], str] | None = field(default=None, compare=False, repr=False)
+    search: Callable[[str], tuple[str, ...]] | None = field(default=None, compare=False, repr=False)
 
 
 AskFn = Callable[[Asked], UserAnswer]
@@ -183,6 +184,7 @@ def fill_form(
         handled: set[tuple[str, str, int]] = set()
         asks: dict[tuple[str, str, int], int] = {}
         heading = ""
+        retried_validation = False
         for page_index in range(_MAX_PAGES):
             if stop and stop():
                 run.error = "Fill cancelled."
@@ -272,12 +274,22 @@ def fill_form(
             if _next_field(extract_page(page), handled) is not None:
                 run.error = "Stopped after reaching the action limit; application is incomplete."
                 break
-            advanced = _advance(page, extract_page(page))
+            before_advance = extract_page(page)
+            advanced = _advance(page, before_advance)
             if not advanced.moved:
                 from pocket_agent.forms.workday import account_scope
                 snap = extract_page(page)
                 if account_scope(page.url) and snap.progress and not progress_is_last(snap.progress) and not re.search(r"\breview\b", snap.progress, re.I):
-                    missing = [item.label for item in snap.fields if item.required and _missing(item)]
+                    missing_fields = [item for item in snap.fields if item.required and _missing(item)]
+                    known_required = {(item.section, item.label.casefold(), item.group)
+                                      for item in before_advance.fields if item.required}
+                    newly_required = {(item.section, item.label.casefold(), item.group)
+                                      for item in missing_fields} - known_required
+                    if newly_required and not retried_validation and snap.progress == before_advance.progress:
+                        retried_validation = True
+                        handled.difference_update(newly_required)
+                        continue
+                    missing = [item.label for item in missing_fields]
                     run.error = "Workday did not advance from the current step" + (": " + ", ".join(missing) if missing else "; check validation or navigation errors")
                 elif advanced.stalled:
                     stalled = True
@@ -285,14 +297,17 @@ def fill_form(
             # A page that did not change keeps handled answers. Only a real advance starts over.
             handled.clear()
             asks.clear()
+            retried_validation = False
             from pocket_agent.forms.workday import account_scope
             if account_scope(page.url):
                 _wait_ready(page)
         else:
             run.error = "Stopped after reaching the action limit; application is incomplete."
         final_snapshot = extract_page(page)
+        run.gate = run.gate or final_snapshot.gate
         run.current_step = final_snapshot.progress
-        run.unresolved = [item.label for item in final_snapshot.fields if item.required and _missing(item)]
+        if run.gate != "login":
+            run.unresolved = [item.label for item in final_snapshot.fields if item.required and _missing(item)]
         run.validation_errors = validation_errors(page)
         run.submits = int(page.evaluate("() => window.__pocketSubmits || 0") or 0)
         if "/submitted" in page.url:
@@ -910,12 +925,13 @@ def _ask_or_saved(page, field, memory, resume_path, ask, key: str, *, fact=None,
         drafts.append(Drafted(value, [], "compose"))
         return value
 
-    can_draft = (run is not None and run.review_drafts and field.kind not in {"file", "password"}
+    can_draft = (run is not None and run.review_drafts and field.kind not in {"file", "password", "workday_prompt"}
                  and hasattr(run.llm, "draft"))
     answer = ask(Asked(
         key, field.label, question, kind=field.kind, options=offered,
         sensitive=sensitive, section=getattr(field, "heading", "") or field.section,
         suggest=suggest if can_draft else None,
+        search=(lambda query: _workday_prompt_choices(page, field, query)) if field.kind == "workday_prompt" else None,
     ))
     if answer.skip:
         return _outcome(field, key, "skip", "", asked=False, from_memory=False)
@@ -1093,26 +1109,7 @@ def _write(page, field: ExtractedField, raw: str, resume_path: Path | None) -> s
     if field.kind == "multicheck":
         return _apply_multicheck(page, field, raw, key)
     if field.kind == "workday_prompt":
-        root = page.locator(f'[data-pocket-uid="{field.uid}"]')
-        if equivalent(_read_back(page, field), raw):
-            return _read_back(page, field)
-        root.fill("")
-        root.press_sequentially(raw, delay=25)
-        root.press("Enter")
-        try:
-            page.wait_for_function("""({uid, value}) => {
-                const el = document.querySelector(`[data-pocket-uid="${uid}"]`);
-                if (!el || el.value) return false;
-                let parent=el.parentElement;
-                for(let i=0; parent&&i<4; i++,parent=parent.parentElement){
-                    const selected=parent.querySelector('[role=listbox][aria-label*="selected" i]');
-                    if(selected && selected.innerText.toLowerCase().includes(value.toLowerCase()))return true;
-                }
-                return false;
-            }""", arg={"uid": field.uid, "value": raw}, timeout=8000)
-        except Exception:
-            return ""
-        return _read_back(page, field)
+        return _pick_workday_prompt(page, field, raw, key)
     if field.kind == "workday_select":
         root = page.locator(f'[data-pocket-uid="{field.uid}"]')
         if equivalent(root.inner_text(), raw):
@@ -1432,14 +1429,16 @@ _ASK_OPTIONS_MAX = 500
 def _ask_options(page, field: ExtractedField) -> tuple[str, ...]:
     """The choices the form itself offers, read the way a person would see them. Empty means a typed answer.
 
-    A menu built only when opened (react-select, Eightfold, Workday) is opened, read, and closed. A list too long
-    to show, or one that only fills in as you type (a school search), stays a typed answer for the form's own search.
+    Menus built on demand are opened, read, and closed. Workday prompt pickers can also search for more choices
+    from the question card.
     """
     if field.kind == "checkbox":
         return ("Yes", "No")
     try:
         if field.kind == "dropdown":
             offered = _peek_dropdown(page, field)
+        elif field.kind == "workday_prompt":
+            return _workday_prompt_choices(page, field, "")
         elif field.kind == "workday_select":
             offered = _peek_workday_select(page, field)
         elif field.kind == "typeahead" and field.list_id:
@@ -1451,6 +1450,107 @@ def _ask_options(page, field: ExtractedField) -> tuple[str, ...]:
     cleaned = [" ".join(label.split()) for label in offered]
     cleaned = [label for label in dict.fromkeys(cleaned) if label and not is_blank(label)]
     return tuple(cleaned) if len(cleaned) <= _ASK_OPTIONS_MAX else ()
+
+
+_WORKDAY_PROMPT_OPTIONS = r"""el => {
+    for (const row of document.querySelectorAll('[data-pocket-prompt-option]')) {
+        delete row.dataset.pocketPromptOption;
+    }
+    const selector = '[data-automation-id="promptOption"], [role="option"], [role="radio"]';
+    const visible = node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden';
+    const rowsIn = (root, query) => [...root.querySelectorAll(query)].filter(node =>
+        visible(node) && !node.closest('[role="listbox"][aria-label*="selected" i]') &&
+        !node.closest('[aria-disabled="true"]') && !node.matches(':disabled'));
+    const controls = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/);
+    const linked = controls.map(id => document.getElementById(id)).find(node => node && visible(node));
+    const popup = el.closest('[data-automation-id="multiSelectContainer"], [data-uxi-widget-type="select"]');
+    let rows = linked ? rowsIn(linked, selector) : popup ? rowsIn(popup, selector) : [];
+    if (!rows.length && !linked) rows = rowsIn(document, '[data-automation-id="promptOption"]');
+    return rows.filter(node => !rows.some(other => other !== node && other.contains(node)))
+        .flatMap((node, index) => {
+            const label = (node.innerText || node.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
+            if (!label || node.querySelector('[aria-haspopup], [aria-expanded]') ||
+                node.matches('[aria-haspopup], [aria-expanded]')) return [];
+            const token = el.dataset.pocketUid + '-' + index;
+            node.dataset.pocketPromptOption = token;
+            return [{label, token}];
+        });
+}"""
+
+
+def _workday_prompt_results(page, root, query: str) -> list[dict]:
+    if not root.evaluate("el => el === document.activeElement"):
+        root.click()
+    root.fill("")
+    if query:
+        root.press_sequentially(query)
+    # Workday debounces the search and can replace the previous menu after a network response.
+    last = None
+    for attempt in range(16):
+        page.wait_for_timeout(150)
+        rows = root.evaluate(_WORKDAY_PROMPT_OPTIONS)
+        labels = [row["label"] for row in rows]
+        if query:
+            words = query.casefold().split()
+            rows = [row for row in rows if all(word in row["label"].casefold() for word in words)]
+        if attempt >= 3 and rows and labels == last:
+            return rows
+        last = labels
+    return rows
+
+
+def _workday_prompt_choices(page, field: ExtractedField, query: str) -> tuple[str, ...]:
+    root = page.locator(f'[data-pocket-uid="{field.uid}"]')
+    try:
+        rows = _workday_prompt_results(page, root, query)
+        labels = [row["label"] for row in rows if not is_blank(row["label"])]
+        return tuple(label for label in dict.fromkeys(labels) if labels.count(label) == 1)[:_ASK_OPTIONS_MAX]
+    finally:
+        root.fill("")
+        root.press("Escape")
+        root.blur()
+
+
+def _pick_workday_prompt(page, field: ExtractedField, raw: str, key: str | None) -> str:
+    root = page.locator(f'[data-pocket-uid="{field.uid}"]')
+    current = _read_back(page, field)
+    if equivalent(current, raw):
+        return current
+    try:
+        queries = _dropdown_queries(raw)
+        for query in queries[1:] + queries[:1]:
+            rows = _workday_prompt_results(page, root, query)
+            labels = [row["label"] for row in rows]
+            choice = resolve_option(raw, labels, key=key, question=field.label)
+            if not choice or labels.count(choice) != 1:
+                continue
+            token = rows[labels.index(choice)]["token"]
+            page.locator(f'[data-pocket-prompt-option="{token}"]').click(timeout=2500)
+            try:
+                page.wait_for_function(
+                    r"""({uid, label}) => {
+                        const input = document.querySelector(`[data-pocket-uid="${uid}"]`);
+                        let parent = input?.parentElement;
+                        for (let i = 0; parent && i < 4; i++, parent = parent.parentElement) {
+                            const selected = parent.querySelector('[role="listbox"][aria-label*="selected" i]');
+                            if (!selected) continue;
+                            const values = [selected, ...selected.querySelectorAll('[role="option"], [data-automation-id="selectedItem"]')];
+                            return values.some(item => item.innerText.trim().replace(/\s+/g, ' ').toLowerCase() === label);
+                        }
+                        return false;
+                    }""",
+                    arg={"uid": field.uid, "label": " ".join(choice.split()).lower()}, timeout=2500,
+                )
+            except Exception:
+                return ""
+            return choice
+        return ""
+    finally:
+        if root.count():
+            if root.input_value():
+                root.fill("")
+            root.press("Escape")
+            root.blur()
 
 
 def _peek_workday_select(page, field: ExtractedField) -> list[str]:
@@ -1572,7 +1672,7 @@ def _apply(page, field: ExtractedField, value: str) -> None:
 
 
 def _clear_field(page, field: ExtractedField) -> None:
-    if field.kind in {"file", "radio", "combobox", "typeahead", "dropdown"}:
+    if field.kind in {"file", "radio", "combobox", "typeahead", "dropdown", "workday_prompt"}:
         return
     locator = page.locator(f'[data-pocket-uid="{field.uid}"]')
     if field.kind == "checkbox":
@@ -1700,17 +1800,26 @@ def _advance(page, snap: PageSnapshot) -> _AdvanceResult:
                         page.wait_for_function("""() => [...document.querySelectorAll('h1,h2,h3')]
                             .some(el => el.getClientRects().length && /^my information$/i.test(el.innerText.trim()))""", timeout=30000)
                     else:
-                        page.wait_for_function(r"""before => {
+                        result = page.wait_for_function(r"""before => {
                             const step = document.querySelector('[data-automation-id=progressBarActiveStep], #progress');
                             const normalize = text => text.replace(/\s+/g,' ').trim();
                             const current = step && normalize(step.innerText);
-                            if (!current || current === normalize(before)) return false;
+                            if (!current) return false;
+                            if (current === normalize(before)) {
+                                const errors = document.querySelectorAll(
+                                    '[data-automation-id^="formField"] [data-automation-id="errorMessage"], ' +
+                                    '[data-automation-id^="formField"] [role="alert"]');
+                                return [...errors].some(el => el.getClientRects().length &&
+                                    /\brequired\b|must have a value/i.test(el.innerText)) ? 'invalid' : false;
+                            }
                             const title = current.replace(/^current step \d+ of \d+\s*/i,'').toLowerCase();
                             return [...document.querySelectorAll('h1,h2,h3')].some(el => {
                                 const heading=normalize(el.innerText).toLowerCase();
                                 return el.getClientRects().length && heading && (heading===title || title.startsWith(heading+' '));
                             });
                         }""", arg=snap.progress, timeout=30000)
+                        if result.json_value() == "invalid":
+                            return _AdvanceResult(False)
                     later = _submits(page)
                     landed = page.url
                     heading = page.locator("h1, h2").first.inner_text() if page.locator("h1, h2").count() else ""

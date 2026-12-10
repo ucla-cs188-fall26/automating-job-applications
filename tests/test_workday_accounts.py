@@ -93,6 +93,53 @@ def test_signup_saved_before_verification_and_not_counted_as_application(page, t
         memory.close()
 
 
+def test_create_account_heading_keeps_a_partially_rendered_email_out_of_form_history(page, tmp_path):
+    page.set_content('<div role="heading" aria-level="1">Create Account</div>'
+                     '<label>Email Address<input type="email" required></label>')
+    memory = Memory(tmp_path / "forms.sqlite")
+    try:
+        result = fill_form(page, URL, memory, None, lambda _: pytest.fail("unexpected application question"), resume=True)
+        assert result.gate == "login"
+        assert result.unresolved == []
+        assert result.outcomes == []
+    finally:
+        memory.close()
+
+
+def test_signup_with_labeled_text_email_waits_for_unrecognized_consent(page):
+    markup = auth_form().replace(
+        '<label>Email<input type="email" data-automation-id="email"></label>',
+        '<label>Email Address<input type="text" required></label>',
+    ).replace(
+        '<button type="submit">',
+        '<label><input type="checkbox" required>I consent to the account terms</label><button type="submit">',
+    )
+    page.set_content(markup)
+    vault = Vault()
+    adapter = WorkdayAccounts(URL, "person@example.test", vault, lambda _: pytest.fail("unexpected password prompt"))
+    step = adapter.step(page, extract_page(page).gate)
+    assert not step.progressed
+    assert "accept Workday's account terms" in step.message
+    assert page.get_by_label("Email Address").input_value() == ""
+    assert not vault.writes
+
+    page.get_by_role("checkbox").check()
+    assert adapter.step(page, extract_page(page).gate).progressed
+    assert page.evaluate("window.requests") == 1
+    assert extract_page(page).gate == "verification"
+
+
+def test_create_account_waits_for_both_password_fields(page):
+    page.set_content("<h1>Create Account</h1><label>Email Address<input type=email></label>")
+    vault = Vault()
+    adapter = WorkdayAccounts(URL, "person@example.test", vault, lambda _: pytest.fail("unexpected password prompt"))
+    page.evaluate("(markup) => setTimeout(() => { document.body.innerHTML = markup }, 300)", auth_form())
+    step = adapter.step(page, "login")
+    assert step.progressed, step.message
+    assert page.evaluate("window.requests") == 1
+    assert extract_page(page).gate == "verification"
+
+
 def test_returning_login_resumes_filling_but_never_submits_application(page, tmp_path: Path):
     application = '<h1>My Information</h1><label>First name<input required></label><button type="submit">Submit Application</button>'
     page.set_content(auth_form(creating=False, after=application))
@@ -120,6 +167,28 @@ def test_open_signup_and_apply_manually(page):
     assert not adapter.step(page, "start").progressed
     page.set_content('<input type="password"><a href="#" onclick="event.preventDefault(); document.body.innerHTML=\'<h1>Create Account</h1>\'">Create Account</a>')
     assert adapter.step(page, "login").progressed
+
+
+def test_workday_posting_with_header_controls_still_opens_apply(page, tmp_path):
+    page.set_content("""
+        <header>
+            <button type="button" aria-haspopup="listbox" aria-label="English Language">English</button>
+            <label for="search">Search jobs</label><input id="search" type="search">
+        </header>
+        <h1>Software Engineer</h1>
+        <button data-automation-id="adventureButton" type="button"
+          onclick="this.textContent='Apply Manually'">Apply</button>
+    """)
+    memory = Memory(tmp_path / "posting.sqlite")
+    try:
+        result = fill_form(page, URL, memory, None, lambda _: pytest.fail("Asked about a posting control"), resume=True)
+        assert result.gate == "start"
+        assert not result.outcomes and result.submits == 0
+        adapter = WorkdayAccounts(URL, "person@example.test", Vault(), lambda _: "")
+        assert adapter.step(page, result.gate).progressed
+        assert page.get_by_role("button", name="Apply Manually").is_visible()
+    finally:
+        memory.close()
 
 
 def test_keychain_failure_leaves_account_form_untouched(page):

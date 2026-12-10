@@ -40,7 +40,7 @@ class Status:
     """A line about the fill. The app shows notes on its live line and counts sections and filled fields there.
     "ai" says the AI is working on something now; "ai_done" says it finished. Details are for other clients."""
     text: str
-    kind: Literal["note", "section", "filled", "ai", "ai_done", "detail"] = "note"
+    kind: Literal["note", "section", "filled", "ai", "ai_done", "detail", "blocked"] = "note"
     type: Literal["status"] = "status"
 
 
@@ -53,6 +53,7 @@ class Ask:
     options: list[str]
     sensitive: bool
     question_id: str = ""
+    can_search: bool = False
     can_draft: bool = False  # The card offers "Ask AI for this".
     type: Literal["ask"] = "ask"
 
@@ -64,6 +65,14 @@ class Draft:
     value: str
     error: str = ""
     type: Literal["draft"] = "draft"
+
+
+@dataclass(frozen=True)
+class ChoiceResults:
+    question_id: str
+    options: list[str]
+    error: str = ""
+    type: Literal["choice_results"] = "choice_results"
 
 
 @dataclass(frozen=True)
@@ -86,7 +95,7 @@ class Watch:
     type: Literal["watch"] = "watch"
 
 
-Event = Status | Ask | Error | Done | Watch
+Event = Status | Ask | Draft | ChoiceResults | Error | Done | Watch
 
 
 class _Message(BaseModel):
@@ -119,6 +128,12 @@ class DraftRequest(_Message):
     question_id: str = ""
 
 
+class ChoiceSearch(_Message):
+    type: Literal["choice_search"]
+    question_id: str
+    query: str = Field(min_length=1, max_length=200)
+
+
 class Stop(_Message):
     type: Literal["stop"]
 
@@ -139,7 +154,7 @@ class _EndWatch:
     pass
 
 
-Message = TypeAdapter(Annotated[Start | Continue | Answer | DraftRequest | Stop | Unwatch, Field(discriminator="type")])
+Message = TypeAdapter(Annotated[Start | Continue | Answer | DraftRequest | ChoiceSearch | Stop | Unwatch, Field(discriminator="type")])
 
 
 class Phase(Enum):
@@ -161,7 +176,7 @@ class Desk:
         self._asking: Ask | None = None
         self._last_url = ""
         self._commands: queue.Queue[Start | Continue] = queue.Queue()
-        self._answers: queue.Queue[Answer | DraftRequest] = queue.Queue()
+        self._answers: queue.Queue[Answer | DraftRequest | ChoiceSearch] = queue.Queue()
         self._subscribers: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
         self._worker: threading.Thread | None = None
         self._cancel = False
@@ -203,6 +218,12 @@ class Desk:
             return
         mismatch = False
         idle_stop = False
+        if isinstance(message, ChoiceSearch):
+            with self._lock:
+                asking = self._asking
+            if asking and asking.can_search and message.question_id == asking.question_id:
+                self._answers.put(message)
+            return
         if isinstance(message, DraftRequest):
             with self._lock:
                 asking = self._asking
@@ -388,13 +409,13 @@ class Desk:
             step = accounts.step(page, result.gate)
             said = bool(step.message) and not step.progressed  # The page still needs the user; the message says how.
             if step.message:
-                self.publish(Status(step.message))
+                self.publish(Status(step.message, "note" if step.progressed else "blocked"))
             if not step.progressed:
                 break
             result = fill(False)
             outcomes += result.outcomes
         if result.gate and accounts is not None and not said:
-            self.publish(Status(_GATE_HELP.get(result.gate) or _gate_text(result.gate)))
+            self.publish(Status(_GATE_HELP.get(result.gate) or _gate_text(result.gate), "blocked"))
         result.outcomes = outcomes
         return result
 
@@ -466,8 +487,9 @@ class Desk:
         question = Ask(
             asked.key, asked.label, asked.question, asked.kind, list(asked.options), asked.sensitive,
             question_id=uuid.uuid4().hex, can_draft=asked.suggest is not None,
+            can_search=asked.search is not None,
         )
-        answer = self._wait(question, asked.suggest)
+        answer = self._wait(question, asked.suggest, asked.search)
         if answer is None:
             return UserAnswer("", skip=True)
         # Sensitive answers are remembered unless the ask card's "Don't remember this" box is checked.
@@ -475,7 +497,7 @@ class Desk:
             return UserAnswer(answer.value, always_use=answer.always_use, forget=not answer.always_use)
         return UserAnswer(answer.value, always_use=False)
 
-    def _wait(self, question: Ask, suggest=None) -> Answer | None:
+    def _wait(self, question: Ask, suggest=None, search=None) -> Answer | None:
         """Show a question and wait for its answer. None when skipped, cancelled, or left for 30 minutes.
         Asking the AI for a draft is answered here, on the fill's thread, and the question keeps waiting."""
         with self._lock:
@@ -486,6 +508,16 @@ class Desk:
                 answer = self._answers.get(timeout=30 * 60)
             except queue.Empty:
                 return None
+            if isinstance(answer, ChoiceSearch):
+                if search is None or answer.question_id != question.question_id:
+                    continue
+                try:
+                    options = list(search(answer.query.strip()))
+                    result = ChoiceResults(question.question_id, options)
+                except Exception:
+                    result = ChoiceResults(question.question_id, [], "Couldn't read Workday's choices. Try again or choose in Workday.")
+                self.publish(result)
+                continue
             if not isinstance(answer, DraftRequest):
                 break
             value, error = "", ""

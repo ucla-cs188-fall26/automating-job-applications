@@ -157,7 +157,17 @@ class WorkdayAccounts:
             return AccountStep(message="Open Apply Manually in the browser to continue.")
         if re.search(_EXISTS, body):
             self.recover_existing = True
-        password_fields = _visible(page.locator('input[type="password"]'))
+        passwords = page.locator('input[type="password"]:visible')
+        password_fields = passwords.all()
+        signup_heading = page.get_by_role("heading", name=re.compile(r"^create (?:an |your )?account$", re.IGNORECASE))
+        if len(password_fields) < 2 and _visible(signup_heading):
+            from playwright.sync_api import TimeoutError
+
+            try:
+                passwords.nth(1).wait_for(timeout=2500)
+            except TimeoutError:
+                return AccountStep(message="Workday's account fields did not finish loading. Complete account setup in the browser, or click Continue on this page to retry.")
+            password_fields = passwords.all()
         # If no password field is shown, open the sign-in dialog rather than touching application fields.
         if not password_fields:
             return self._open(page, "Sign In")
@@ -187,16 +197,22 @@ class WorkdayAccounts:
         emails = _visible(page.locator('input[type="email"], input[data-automation-id="email"]'))
         usernames = _visible(page.locator('input[name="username"], input[data-automation-id="username"], input[autocomplete="username"]'))
         if not emails:
-            emails = usernames
-            usernames = []
+            if usernames:
+                emails, usernames = usernames, []
+            else:
+                text_inputs = page.locator('input:not([type]), input[type="text"]')
+                email_label = page.get_by_label(re.compile(r"^email(?: address)?\s*\*?$", re.IGNORECASE))
+                emails = _visible(email_label.and_(text_inputs))
         automation = "createAccountSubmitButton" if creating else "signInSubmitButton"
         buttons = _visible(page.locator(f'[data-automation-id="{automation}"]'))
         if not buttons:
             buttons = _visible(page.get_by_role("button", name=action, exact=True))
         if creating and not buttons:
             buttons = _visible(page.get_by_role("button", name="Create an Account", exact=True))
-        if len(emails) != 1 or len(buttons) != 1:
-            return AccountStep(message="Unrecognized Workday account form. Complete authentication in the browser.")
+        if len(emails) != 1:
+            return AccountStep(message="Could not identify a single Workday account email field. Complete account setup in the browser.")
+        if len(buttons) != 1:
+            return AccountStep(message=f"Could not identify Workday's {action} button. Complete account setup in the browser.")
         # The user authorized Workday registration consent. Limit automatic checking
         # to Workday's specific account checkbox, never general application attestations.
         account_consent = []

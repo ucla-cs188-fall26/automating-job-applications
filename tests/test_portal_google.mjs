@@ -249,6 +249,40 @@ test('Fill sends the URL and remembered model, answers an inline question, and r
   assert.match(env.get('fillResult').textContent,/Submit yourself/);
 });
 
+test('Workday search text filters the dropdown and only a selected option is sent', async () => {
+  const env = environment('/', '', null, {session: 'from-keychain'});
+  await load(env);
+  const socket = FakeSocket.last;
+  socket.emit({type: 'ask', kind: 'workday_prompt', label: 'Source', question: 'How did you hear about us?',
+    question_id: 'source', options: [], can_search: true, sensitive: false});
+  const [search, button, select] = env.get('askControl').children[0].children;
+  assert.equal(select.tag, 'select');
+  search.value = 'linkedin';
+  env.get('askSend').handlers.click();
+  assert.deepEqual(socket.sent, []);
+  button.handlers.click();
+  assert.deepEqual(socket.sent, [{type: 'choice_search', question_id: 'source', query: 'linkedin'}]);
+  socket.emit({type: 'choice_results', question_id: 'different', options: ['Wrong menu']});
+  assert.equal(select.disabled, true);
+  socket.emit({type: 'choice_results', question_id: 'source', options: ['LinkedIn', 'LinkedIn Job Slots']});
+  assert.deepEqual(select.children.map(option => option.value), ['', 'LinkedIn', 'LinkedIn Job Slots']);
+  select.value = 'LinkedIn';
+  env.get('askSend').handlers.click();
+  assert.deepEqual(socket.sent[1], {type: 'answer', value: 'LinkedIn', skip: false, always_use: false, question_id: 'source'});
+});
+
+test('Workday account instructions stay visible while the app watches the page',async()=>{
+  const env=environment('/','',null,{session:'from-keychain'}); await load(env);
+  const socket=FakeSocket.last;
+  const message='Read and accept Workday’s account terms in the browser, then continue.';
+  socket.emit({type:'status',kind:'blocked',text:message});
+  await socket.emit({type:'done',status:'blocked',unresolved:[]});
+  socket.emit({type:'watch',active:true});
+  assert.equal(env.get('fillNow').textContent,message);
+  assert.equal(env.get('continueFill').hidden,false);
+  assert.equal(env.get('stopWatching').hidden,false);
+});
+
 test('Fill refuses plain HTTP before sending anything',async()=>{
   const env=environment('/','',null,{session:'from-keychain'}); await load(env);
   env.get('jobUrl').value='http://jobs.example.test/apply';
