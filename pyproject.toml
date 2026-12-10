@@ -9,7 +9,7 @@ description = "Local form filler with memory. Nothing is submitted for you."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-authors = [{name = "Pocket Agent contributors"}]
+authors = [{name = "EZ Jobs contributors"}]
 keywords = ["recruiting", "local-llm", "ollama", "jobs", "mcp"]
 classifiers = [
   "License :: OSI Approved :: MIT License",

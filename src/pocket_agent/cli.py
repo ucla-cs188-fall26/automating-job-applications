@@ -67,7 +67,7 @@ def choice_answer(asked, typed: str) -> str | None:
 RESUME_LINES = [
     "Jordan Hale",
     "Austin, TX | jordan.hale@example.com | +1-555-0100",
-    "Fictional resume shipped with Pocket Agent. Not a real person.",
+    "Fictional resume shipped with EZ Jobs. Not a real person.",
     "Education",
     "Northwind University, B.S. Computer Science, May 2026, GPA 3.6",
     "Experience",
@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fill = sub.add_parser("fill", help="Fill an application form in the browser and stop before submit")
     fill.add_argument("url")
-    fill.add_argument("--model", default="gpt", choices=["none", "builtin", "gemini", "gpt", "claude"], help="Hosted AI provider: builtin uses your Pocket Agent account; the others need an API key and model ID")
+    fill.add_argument("--model", default="gpt", choices=["none", "builtin", "gemini", "gpt", "claude"], help="Hosted AI provider: builtin uses your EZ Jobs account; the others need an API key and model ID")
     fill.add_argument("--resume", type=Path)
     fill.add_argument("--account", action="store_true", help="Use a signed-in Supabase account snapshot instead of local files")
     fill.add_argument("--workday-accounts", action="store_true", help="Create/sign in to Workday accounts using macOS Keychain")
@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     fill.add_argument("--close-on-finish", action="store_true", help="Close the browser after writing the result")
     fill.set_defaults(func=cmd_fill)
 
-    ui = sub.add_parser("ui", help="Open Pocket Agent in your browser: sign in, set up your profile, and fill applications")
+    ui = sub.add_parser("ui", help="Open EZ Jobs in your browser: sign in, set up your profile, and fill applications")
     ui.add_argument("--port", type=int, default=8000, help="Google sign-in returns only to allowlisted ports (default 8000)")
     ui.add_argument("--no-open", action="store_true", help="Do not open a browser window")
     ui.set_defaults(func=cmd_ui)
@@ -258,7 +258,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     existing = load_config(home)
     # Re-running init refreshes hardware keys and keeps the resume path and account settings.
     save_config({**existing, **config}, home)
-    print(f"Pocket Agent home: {home}")
+    print(f"EZ Jobs home: {home}")
     print(hardware.summary)
     print(f"License: {hardware.model.license}. {hardware.model.notes}")
     if hardware.model.alternative_tag:
@@ -291,7 +291,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
     elif not sys.stdin.isatty():
         prompts.append(sys.stdin.read().strip())
     else:
-        print("Pocket Agent. Empty line to exit. Applications are never submitted.")
+        print("EZ Jobs. Empty line to exit. Applications are never submitted.")
         while True:
             try:
                 line = input("you> ").strip()

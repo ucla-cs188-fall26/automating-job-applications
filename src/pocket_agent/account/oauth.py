@@ -39,7 +39,7 @@ def google_login(client: AccountClient, *, port: int = 8766, timeout: float = 18
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
             self.end_headers()
-            self.wfile.write(b"<h1>Pocket Agent</h1><p>Return to your terminal to finish signing in. You can close this tab.</p>" if valid
+            self.wfile.write(b"<h1>EZ Jobs</h1><p>Return to your terminal to finish signing in. You can close this tab.</p>" if valid
                              else b"<h1>Sign-in not recognized</h1><p>Start again from pocket-agent login.</p>")
 
     class LoopbackServer(HTTPServer):

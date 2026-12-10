@@ -1,11 +1,11 @@
 ---
 name: verify-pocket-agent
-description: Drive Pocket Agent (job-application filler) the way a user does, through the `pocket-agent fill` CLI and the local app (`pocket-agent ui`), against the repo's fictional form suite, in an isolated POCKET_AGENT_HOME. Use it to prove a change to the filler, the app, account fills, inline questions, or saved answers works in the real app, not only in pytest.
+description: Drive EZ Jobs (job-application filler) the way a user does, through the `pocket-agent fill` CLI and the local app (`pocket-agent ui`), against the repo's fictional form suite, in an isolated POCKET_AGENT_HOME. Use it to prove a change to the filler, the app, account fills, inline questions, or saved answers works in the real app, not only in pytest.
 ---
 
-# Verify Pocket Agent
+# Verify EZ Jobs
 
-Pocket Agent fills job applications in Playwright Chromium and stops before Submit. Users reach it two ways:
+EZ Jobs fills job applications in Playwright Chromium and stops before Submit. Users reach it two ways:
 
 - **CLI**: `pocket-agent fill URL ...`, which reads local files in `POCKET_AGENT_HOME`.
 - **App**: `pocket-agent ui`, a FastAPI app on 127.0.0.1. It holds Google sign-in, resume upload, profile, answers, history, and an Apply section whose Fill button starts an account fill through the websocket at `/ws`.

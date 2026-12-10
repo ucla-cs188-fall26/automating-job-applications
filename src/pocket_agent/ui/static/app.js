@@ -65,7 +65,7 @@ function signOut() {
 }
 $('logout').addEventListener('click', async () => {
   try { await flushPending(); await api('/api/auth/logout', {method:'POST'}); notice('You have signed out on this computer.'); }
-  catch { notice('Signed out here. Pocket Agent could not confirm the session was revoked.', true); }
+  catch { notice('Signed out here. EZ Jobs could not confirm the session was revoked.', true); }
   finally { signOut(); }
 });
 async function finishSignIn(result) {
@@ -431,9 +431,9 @@ async function reload(options = {}) {
   if (!aiStatus) loadAI();
 }
 $('deleteData').addEventListener('click', async () => {
-  if (!window.confirm('Delete your profile, resumes, saved answers, and fill history from Pocket Agent? This cannot be undone.')) return;
+  if (!window.confirm('Delete your profile, resumes, saved answers, and fill history from EZ Jobs? This cannot be undone.')) return;
   $('deleteData').disabled = true;
-  try { await api('/api/account', {method:'DELETE'}); signOut(); notice('Your Pocket Agent data was deleted. Your Google sign-in itself remains with Supabase.'); }
+  try { await api('/api/account', {method:'DELETE'}); signOut(); notice('Your EZ Jobs data was deleted. Your Google sign-in itself remains with Supabase.'); }
   catch (error) { notice(error.message, true); }
   finally { $('deleteData').disabled = false; }
 });
@@ -629,7 +629,7 @@ desk.open = () => {
 };
 desk.close = () => { const socket = desk.socket; desk.socket = null; if (socket) socket.close(); setPhase('idle'); };
 function startFill(message) {
-  if (!desk.socket || desk.socket.readyState !== 1) throw new Error('Still connecting to Pocket Agent. Try again in a moment.');
+  if (!desk.socket || desk.socket.readyState !== 1) throw new Error('Still connecting to EZ Jobs. Try again in a moment.');
   // Continue carries on with the same application, so its counts carry on too.
   if (message.type === 'start') resetProgress(); else progress.error = false;
   $('fillResult').textContent = ''; $('continueFill').hidden = true; $('stopWatching').hidden = true;
@@ -702,7 +702,7 @@ function renderAI() {
   const provider = aiChoice(), state = aiStatus && aiStatus[provider];
   $('aiSetup').hidden = provider === 'none' || !state || Boolean(state.builtin);
   $('aiBuiltin').hidden = provider !== 'builtin';
-  $('aiBuiltin').textContent = aiReady('builtin') ? 'Ready. No key needed: uploads and Ask AI for this use Gemini through your Pocket Agent account.'
+  $('aiBuiltin').textContent = aiReady('builtin') ? 'Ready. No key needed: uploads and Ask AI for this use Gemini through your EZ Jobs account.'
     : 'Sign in to use the built-in Gemini.';
   $('aiSummary').textContent = !AI_NAMES[provider] ? 'AI: off. Choose one in step 01 to use Ask AI for this.'
     : 'AI: ' + AI_NAMES[provider][0] + (aiReady(provider) ? '' : ' (finish setting it up in step 01)') + '.';
@@ -715,7 +715,7 @@ function renderAI() {
   renderModelPick(provider, state.model);
   if ($('aiModelPick')) $('aiModelPick').disabled = state.model_from_env;
   $('aiForget').hidden = !state.key_saved;
-  $('aiStatus').textContent = state.key_from_env ? 'Using ' + variable + ' from the environment that started Pocket Agent.'
+  $('aiStatus').textContent = state.key_from_env ? 'Using ' + variable + ' from the environment that started EZ Jobs.'
     : aiReady(provider) ? name + ' is ready. Uploads and Ask AI for this use it.'
     : 'Get a key at ' + AI_HELP[provider][0] + ', paste it here, pick a model, and click Save AI settings.';
 }
@@ -755,8 +755,8 @@ function renderWorkday() {
   $('workdaySetPassword').textContent = state.password_saved ? 'Change password' : 'Use my own password';
   $('workdayForget').hidden = !state.password_saved;
   $('workdayStatus').textContent = !on
-    ? "Turn this on to have Pocket Agent click Apply, then sign in or create an account with your profile email. You still finish email verification and CAPTCHAs."
-    : state.password_from_env ? 'New accounts use POCKET_AGENT_ACCOUNT_PASSWORD from the environment that started Pocket Agent.'
+    ? "Turn this on to have EZ Jobs click Apply, then sign in or create an account with your profile email. You still finish email verification and CAPTCHAs."
+    : state.password_from_env ? 'New accounts use POCKET_AGENT_ACCOUNT_PASSWORD from the environment that started EZ Jobs.'
     : state.password_saved ? "Uses your profile email. New accounts get the password you saved in this computer's Keychain."
     : "Uses your profile email. Each new account gets its own generated password, saved in this computer's Keychain.";
 }
@@ -803,7 +803,7 @@ async function restoreSession() {
   if (response.status !== 401) {
     const detail = typeof body.detail === 'string' && body.detail.trim()
       ? body.detail
-      : 'Pocket Agent could not restore your session (' + response.status + ').';
+      : 'EZ Jobs could not restore your session (' + response.status + ').';
     notice(detail, true);
   }
 }

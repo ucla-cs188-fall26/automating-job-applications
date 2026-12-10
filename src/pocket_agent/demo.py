@@ -13,7 +13,7 @@ from pocket_agent.forms.server import FormServer
 from pocket_agent.resume_pdf import write_simple_pdf
 
 DEMO = FormSpec(
-    id="prototype-demo", company="Pocket Agent Demo (fictional)", style="greenhouse", split="heldout",
+    id="prototype-demo", company="EZ Jobs Demo (fictional)", style="greenhouse", split="heldout",
     steps=(
         StepSpec("Contact Information", (
             FieldSpec("first_name", "First Name"), FieldSpec("last_name", "Last Name"),

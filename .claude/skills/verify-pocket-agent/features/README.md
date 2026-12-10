@@ -1,4 +1,4 @@
-# Pocket Agent feature map
+# EZ Jobs feature map
 
 Each file covers one user-facing feature: how a user reaches it, how to drive it with this skill's scripts, and what end state proves it.
 

@@ -1,4 +1,4 @@
-"""Pocket Agent on 127.0.0.1: Google sign-in, profile, answers, history, and the Desk fill websocket.
+"""EZ Jobs on 127.0.0.1: Google sign-in, profile, answers, history, and the Desk fill websocket.
 
 The browser holds only a short-lived access token in memory. The refresh token stays in Keychain,
 shared with the terminal, so reloading the tab or running `pocket-agent fill --account` needs no new sign-in.
@@ -123,7 +123,7 @@ class LocalOnly:
             await receive()
             await send({"type": "websocket.close", "code": 1008})
             return
-        await JSONResponse({"detail": "This request did not come from Pocket Agent."}, status_code=403)(scope, receive, send)
+        await JSONResponse({"detail": "This request did not come from EZ Jobs."}, status_code=403)(scope, receive, send)
 
 
 def security_headers(port: int):
@@ -143,7 +143,7 @@ def security_headers(port: int):
 
 
 def create_app(*, port: int = 8000, launch=visible_browser) -> FastAPI:
-    app = FastAPI(title="Pocket Agent", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="EZ Jobs", docs_url=None, redoc_url=None, openapi_url=None)
     app.middleware("http")(security_headers(port))
     app.add_middleware(LocalOnly, port=port)
     from pocket_agent.account.runner import sweep_old_account_folders

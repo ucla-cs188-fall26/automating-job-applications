@@ -116,7 +116,7 @@ def signed_in_client(*, sign_in_if_needed: bool | None = None) -> AccountClient:
     if access is None:
         if not (sys.stdin.isatty() if sign_in_if_needed is None else sign_in_if_needed):
             raise AccountError("Run `pocket-agent login` first.", 401)
-        print("This computer is not signed in to your Pocket Agent account yet. "
+        print("This computer is not signed in to your EZ Jobs account yet. "
               "Choose your Google account in the browser; you stay signed in after this.")
         login()
         access = _access_token(ring, url, key)

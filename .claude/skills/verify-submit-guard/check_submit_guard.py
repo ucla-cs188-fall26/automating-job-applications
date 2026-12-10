@@ -1,4 +1,4 @@
-"""Exhaustive bounded check of Pocket Agent's no-submit promise on the generic advance path.
+"""Exhaustive bounded check of EZ Jobs' no-submit promise on the generic advance path.
 
 Runs the REAL `classify_button` and `progress_is_last` from src/pocket_agent/forms/guard.py on every input in
 the bounded scope below, composes them exactly as `_advance` does for non-Workday pages

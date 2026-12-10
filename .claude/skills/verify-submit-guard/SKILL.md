@@ -1,6 +1,6 @@
 ---
 name: verify-submit-guard
-description: Exhaustive bounded check of Pocket Agent's "nothing is submitted for you" promise. It runs the real button guard (forms/guard.py) through every non-Workday click path in forms/engine.py over 23.5M inputs in about 10 s. Use it on any change to guard.py, to _advance, _dismiss, or _add_button in engine.py, or to how buttons are read in reader.py, and before claiming a change is submit-safe.
+description: Exhaustive bounded check of EZ Jobs' "nothing is submitted for you" promise. It runs the real button guard (forms/guard.py) through every non-Workday click path in forms/engine.py over 23.5M inputs in about 10 s. Use it on any change to guard.py, to _advance, _dismiss, or _add_button in engine.py, or to how buttons are read in reader.py, and before claiming a change is submit-safe.
 ---
 
 # Verify the submit guard

@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/Pocket-agent-good-luck-logo.png" alt="Pocket Agent logo" width="96"></p>
+<p align="center"><img src="assets/Pocket-agent-good-luck-logo.png" alt="EZ Jobs logo" width="96"></p>
 
-# Pocket Agent
+# EZ Jobs
 
 Fill job applications in Chromium using your profile and resume, ask for missing answers, and leave the browser open for your review. **You submit the application yourself.**
 
@@ -8,7 +8,7 @@ It fills from your profile and saved answers first. With AI on (a built-in Gemin
 
 ## System name and logo
 
-- **Name:** Pocket Agent
+- **Name:** EZ Jobs
 - **Logo (depth assignment):** [`assets/Pocket-agent-good-luck-logo.png`](assets/Pocket-agent-good-luck-logo.png), shown at the top of this README.
 
 ## Final submission
@@ -19,7 +19,7 @@ It fills from your profile and saved answers first. With AI on (a built-in Gemin
 
 ## Quick start (about 25 minutes)
 
-These steps run the Pocket Agent app. It fills a job application in a browser window on your computer and asks you anything it can't answer. If it gets stuck, it continues on its own after you fix the problem. It never clicks Submit.
+These steps run the EZ Jobs app. It fills a job application in a browser window on your computer and asks you anything it can't answer. If it gets stuck, it continues on its own after you fix the problem. It never clicks Submit.
 
 ### What you need
 
@@ -69,14 +69,21 @@ A single-page application with no account to create.
 1. Under **Apply**, paste this link and click **Fill**:
 
    ```text
-   https://boards.greenhouse.io/figma/jobs/6178851004
+   https://job-boards.eu.greenhouse.io/stubhubinc/jobs/5027626101
+   ```
+
+   If that job link has expired, try one of these instead:
+
+   ```text
+   https://job-boards.greenhouse.io/authenticinsurance/jobs/4114318009
+   https://job-boards.greenhouse.io/twitch/jobs/8906750002
    ```
 
 2. A Chromium window opens and fills your contact details, education, links, and resume. The app shows one live line, for example "Filling Contact Information · 5 filled".
 3. When a question card appears, answer it, or click **Skip**.
 4. The fill stops before Submit, and the app shows a summary such as "9 filled · 3 answered by you". Check the form in the Chromium window. **Don't submit it** unless you mean to apply.
 
-**Optional: Ask AI for this.** If you chose an AI under **Choose your AI**, question cards, such as "Why do you want to join Figma?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
+**Optional: Ask AI for this.** If you chose an AI under **Choose your AI**, question cards, such as "Why do you want to join this company?", then show **Ask AI for this**. The draft appears in the answer box. Click **Use this answer**, edit it first, or skip it. Nothing reaches the form until you choose.
 
 ### 6. Scenario 2: a Workday application with account creation (about 10 minutes)
 
@@ -86,9 +93,20 @@ A multi-step application behind a Workday account.
 - This creates a real account in that employer's Workday, using the email in your profile. Use your own email in **Just the missing details**, not the sample resume's made-up one, so the verification email reaches you.
 - Use a posting whose address contains `myworkdayjobs.com`. A company's own domain isn't supported.
 
-1. Under **Apply**, paste the Workday job link.
-2. Tick **Sign in or create a Workday account for me**. To choose the password yourself, click **Use my own password**. Otherwise Pocket Agent makes one. Either way, it is kept in your Mac's Keychain.
-3. Click **Fill**. Pocket Agent clicks **Apply** and **Apply Manually**, creates the account or signs in, and fills each step: My Information, My Experience, and the application questions.
+1. Under **Apply**, paste this Workday job link:
+
+   ```text
+   https://intuitive.wd1.myworkdayjobs.com/en-US/irtc_careers/job/Huntsville%2C-AL/Software-Engineer_2627-172
+   ```
+
+   If that job link has expired, try one of these instead:
+
+   ```text
+   https://evergreenix.wd1.myworkdayjobs.com/external-careers2/job/USA_TX_Richardson/Software-Engineer-I_JR500763
+   https://nike.wd1.myworkdayjobs.com/nke/job/Beaverton-Oregon/Software-Engineer-I_R-97294
+   ```
+2. Tick **Sign in or create a Workday account for me**. To choose the password yourself, click **Use my own password**. Otherwise EZ Jobs makes one. Either way, it is kept in your Mac's Keychain.
+3. Click **Fill**. EZ Jobs clicks **Apply** and **Apply Manually**, creates the account or signs in, and fills each step: My Information, My Experience, and the application questions.
 4. **If it gets stuck** (an email to verify, a CAPTCHA, or a field Workday rejects), the app says it is watching the browser. Fix it in the Chromium window, for example by clicking the link in the verification email. About 6 seconds later the app shows "Picked up: …" and keeps filling. You don't click anything in the app.
 5. Answer any question cards. The fill stops at **Review**. **Don't submit it** unless you mean to apply.
 
@@ -107,7 +125,7 @@ To see auto-resume on any form, click **Skip** on a required question, then answ
 
 ## How a fill works
 
-1. Pocket Agent opens the application in a Chromium window on your computer and reads each step's questions.
+1. EZ Jobs opens the application in a Chromium window on your computer and reads each step's questions.
 2. It fills what it already knows from your profile, your resume, and answers you saved earlier, and uploads your resume.
 3. It asks you, as a card in the app, only the questions it can't answer. Cards use the form's own choices: a menu, Yes/No, tick boxes, or a date. Click **Skip** to leave one blank.
 4. It moves through the steps with the form's Next and Continue buttons and stops before Submit. Review every value and submit it yourself.
@@ -116,7 +134,7 @@ To see auto-resume on any form, click **Skip** on a required question, then answ
 
 ## Choosing an AI (optional)
 
-The first card in the app, **Choose your AI**, sets one provider for everything. **Gemini, built in** is the default: it runs through your Pocket Agent account, so there is no key to get or paste. Everything also works with **Off**. To use your own key instead:
+The first card in the app, **Choose your AI**, sets one provider for everything. **Gemini, built in** is the default: it runs through your EZ Jobs account, so there is no key to get or paste. Everything also works with **Off**. To use your own key instead:
 
 1. Pick **Gemini with your own key** (free tier, key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), **OpenAI GPT** ([platform.openai.com/api-keys](https://platform.openai.com/api-keys)), or **Claude** ([console.anthropic.com](https://console.anthropic.com/settings/keys)).
 2. Paste your key, pick one of the three suggested models or choose **Type a model ID**, then click **Save AI settings**. The key is kept in your Mac's Keychain and isn't shown again. **Remove saved key** deletes it.
@@ -138,9 +156,9 @@ Each Fill or Continue makes at most 3 automatic AI requests (set `POCKET_AGENT_A
 
 ## Workday accounts
 
-Many Workday sites need an account before the form. To let Pocket Agent handle it, paste a Workday link and tick **Sign in or create a Workday account for me** under the link box. Fill then clicks **Apply** and **Apply Manually**, signs in or creates the account with your profile's email, and keeps filling.
+Many Workday sites need an account before the form. To let EZ Jobs handle it, paste a Workday link and tick **Sign in or create a Workday account for me** under the link box. Fill then clicks **Apply** and **Apply Manually**, signs in or creates the account with your profile's email, and keeps filling.
 
-- New accounts use the password you saved with **Use my own password**, or one Pocket Agent generates. Either way it is kept in your Mac's Keychain, never in your profile.
+- New accounts use the password you saved with **Use my own password**, or one EZ Jobs generates. Either way it is kept in your Mac's Keychain, never in your profile.
 - If an account already exists and this Mac has no password for it, a card asks for it in a hidden field. It is saved only after Workday accepts it.
 - Supported: employer links on `myworkdayjobs.com` and recruiting paths on `myworkdaysite.com`. A company's own domain isn't.
 - CAPTCHA, email verification, two-factor sign-in, and single sign-on need you to finish them in the browser. Filling picks up afterwards.
@@ -154,7 +172,7 @@ Many Workday sites need an account before the form. To let Pocket Agent handle i
 
 **Setting up the built-in Gemini (project owners, once).** The key lives only in Supabase, never in this repo. With the [Supabase CLI](https://supabase.com/docs/guides/cli), run `supabase link --project-ref itwafyswshzdcrsyieay`, then `supabase secrets set GEMINI_API_KEY=<key from aistudio.google.com/apikey>`, then `supabase functions deploy gemini --no-verify-jwt` (the function checks each caller's sign-in itself). Use a key from a Google Cloud project without billing, so the shared key can never cost money.
 
-See [Pocket Agent accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
+See [EZ Jobs accounts](docs/MULTI_USER.md) and the [Google sign-in setup](docs/GOOGLE_SIGN_IN.md) to run it with your own Supabase project.
 
 ## Development
 

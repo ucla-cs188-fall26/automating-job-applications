@@ -31,13 +31,13 @@ from pocket_agent.profile import dump_profile
 def snapshot_profile(snapshot: dict) -> tuple[dict, str]:
     row = snapshot.get("profile")
     if not row or not isinstance(row.get("data"), dict):
-        raise AccountError("Upload your resume and finish your profile in Pocket Agent before filling.", 422)
+        raise AccountError("Upload your resume and finish your profile in EZ Jobs before filling.", 422)
     profile = deepcopy(row["data"])
     # Only the separate canonical answers table can supply questionnaire answers.
     profile.pop("form_answers", None)
     resume_object = profile.pop("resume_object", "")
     if not resume_object:
-        raise AccountError("Upload a resume in Pocket Agent before filling.", 422)
+        raise AccountError("Upload a resume in EZ Jobs before filling.", 422)
     profile = validate_account_profile(profile, complete=False)
     if missing_profile_fields(profile):
         raise AccountError("Finish the missing details below your uploaded resume before starting a fill.", 422)

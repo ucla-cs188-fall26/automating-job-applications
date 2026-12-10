@@ -35,11 +35,11 @@ class CloudBackend:
             # The user's own account session, fetched when the first request goes out; the Gemini key stays in Supabase.
             self.key, self._token_at = '', 0.0
             if not builtin_ready():
-                raise ValueError('The built-in Gemini needs your Pocket Agent account. Sign in, or choose another AI.')
+                raise ValueError('The built-in Gemini needs your EZ Jobs account. Sign in, or choose another AI.')
             return
         self.key = api_key(provider)
         if not self.key:
-            raise ValueError(f'Add your API key under AI drafting in Pocket Agent, or set {PROVIDERS[provider]}.')
+            raise ValueError(f'Add your API key under AI drafting in EZ Jobs, or set {PROVIDERS[provider]}.')
 
     def stats(self):
         return {"attempted": self.attempted, "responses_received": self.responses,
@@ -114,7 +114,7 @@ class CloudBackend:
                 self.key = ''
             self._token_at = time.monotonic()
             if not self.key:
-                raise RuntimeError('Sign in to Pocket Agent to use the built-in Gemini.')
+                raise RuntimeError('Sign in to EZ Jobs to use the built-in Gemini.')
         return self.key
 
     def _request(self, messages, *, model, temperature=0, max_tokens=450, web_search=False):
@@ -185,7 +185,7 @@ def _error(provider, status):
     """A full sentence for the user: what went wrong and what to do. Never the response body."""
     name, code = _NAMES[provider], f'(HTTP {status})'
     if provider == 'builtin' and status == 401:
-        return f'Sign in to Pocket Agent again to use the built-in Gemini {code}.'
+        return f'Sign in to EZ Jobs again to use the built-in Gemini {code}.'
     if provider == 'builtin' and status == 404:
         return f"The built-in Gemini isn't set up on this account project yet {code}. Deploy the gemini function."
     if status == 429:
@@ -248,7 +248,7 @@ def create_decider(provider, profile, resume_text='', *, home, log=None):
     from pocket_agent.ai_settings import model as configured_model
     model = configured_model(provider)
     if not model:
-        raise ValueError('Add a model ID under AI drafting in Pocket Agent, or set POCKET_AGENT_AI_MODEL.')
+        raise ValueError('Add a model ID under AI drafting in EZ Jobs, or set POCKET_AGENT_AI_MODEL.')
     decider = AnsweringDecider(profile, resume_text, matcher=CloudMatcher(backend, model), backend=backend, model=model)
     from pocket_agent.forms.salary import MarketSalary
     decider.salary = MarketSalary(backend, model)

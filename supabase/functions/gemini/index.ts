@@ -1,5 +1,5 @@
-// Pocket Agent's built-in Gemini. The API key stays here as a Supabase secret (GEMINI_API_KEY),
-// never in the app or the repo, and only signed-in Pocket Agent users can call it.
+// EZ Jobs' built-in Gemini. The API key stays here as a Supabase secret (GEMINI_API_KEY),
+// never in the app or the repo, and only signed-in EZ Jobs users can call it.
 // Deploy: supabase secrets set GEMINI_API_KEY=... && supabase functions deploy gemini --no-verify-jwt
 // (--no-verify-jwt because this function checks the caller's session itself, below.)
 
@@ -23,7 +23,7 @@ Deno.serve(async (request) => {
       apikey: request.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "",
     },
   });
-  if (!user.ok) return reply("Sign in to Pocket Agent to use the built-in Gemini.", 401);
+  if (!user.ok) return reply("Sign in to EZ Jobs to use the built-in Gemini.", 401);
 
   const raw = await request.text();
   if (raw.length > MAX_BODY_BYTES) return reply("Request too large.", 413);
