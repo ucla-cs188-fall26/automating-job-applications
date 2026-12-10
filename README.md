@@ -8,7 +8,7 @@ It fills from your profile and saved answers first. With AI on (a built-in Gemin
 
 ## System name and logo
 
-- **Name:** EZ Jobs
+- **Name:** Pocket Agent
 - **Logo (depth assignment):** [`assets/Pocket-agent-good-luck-logo.png`](assets/Pocket-agent-good-luck-logo.png), shown at the top of this README.
 
 ## Final submission
